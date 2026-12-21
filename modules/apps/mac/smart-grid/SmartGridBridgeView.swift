@@ -13,6 +13,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
     let onToggleStatus: (AnchorID, TaskStatus) -> Void
     let onUndo: () -> Void
     let onRedo: () -> Void
+    var editingActions = SmartGridEditingActions()
 
     init(
         tasks: [TaskNode],
@@ -22,7 +23,8 @@ struct SmartGridBridgeView: NSViewRepresentable {
         highlightedAnchor: AnchorID?,
         onToggleStatus: @escaping (AnchorID, TaskStatus) -> Void,
         onUndo: @escaping () -> Void,
-        onRedo: @escaping () -> Void
+        onRedo: @escaping () -> Void,
+        editingActions: SmartGridEditingActions = SmartGridEditingActions()
     ) {
         self.tasks = tasks
         self.snapshot = snapshot
@@ -32,6 +34,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
         self.onToggleStatus = onToggleStatus
         self.onUndo = onUndo
         self.onRedo = onRedo
+        self.editingActions = editingActions
     }
 
     /// Convenience initializer wiring directly to `AppCoordinator` state and async commands.
@@ -51,6 +54,30 @@ struct SmartGridBridgeView: NSViewRepresentable {
         self.onRedo = {
             Task { await coordinator.redo() }
         }
+        self.editingActions = SmartGridEditingActions(
+            onSelectTask: { anchorID in
+                coordinator.handleTaskSelectionChange(anchorID)
+            },
+            onEditTask: { anchorID in
+                coordinator.presentTaskEditor(for: anchorID)
+            },
+            onNewTask: {
+                coordinator.presentCreateTask()
+            },
+            onPatchTask: { patch in
+                Task { _ = await coordinator.patchTask(patch) }
+            },
+            onCommitTitle: { anchorID, newTitle in
+                let patch = TaskLinePatch(anchorID: anchorID, newTitle: newTitle)
+                Task { _ = await coordinator.patchTask(patch, label: "行内重命名") }
+            },
+            onArchiveTask: { anchorID in
+                Task { _ = await coordinator.archiveTask(anchorID: anchorID) }
+            },
+            onRemoveTask: { anchorID in
+                Task { _ = await coordinator.removeTask(anchorID: anchorID) }
+            }
+        )
     }
 
     func makeCoordinator() -> SmartGridOutlineController {
@@ -86,6 +113,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
         controller.onToggleStatus = onToggleStatus
         controller.onUndo = onUndo
         controller.onRedo = onRedo
+        controller.editingActions = editingActions
     }
 }
 #endif

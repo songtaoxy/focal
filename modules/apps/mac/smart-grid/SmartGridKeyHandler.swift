@@ -8,6 +8,10 @@ final class SmartGridKeyHandler {
     var onToggleStatus: ((AnchorID, TaskStatus) -> Void)?
     var onUndo: (() -> Void)?
     var onRedo: (() -> Void)?
+    var onEditTask: ((AnchorID) -> Void)?
+    var onInlineRename: ((AnchorID) -> Void)?
+    var onNewTask: (() -> Void)?
+    var onDeleteTask: ((AnchorID) -> Void)?
 
     /// Deterministic five-state lifecycle cycle defined by CHARTER.md §4.
     static func nextFiveState(from status: TaskStatus) -> TaskStatus {
@@ -33,9 +37,22 @@ final class SmartGridKeyHandler {
             return true
         }
 
+        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "n" {
+            onNewTask?()
+            return true
+        }
+        if flags == .command, event.keyCode == 51 { // Cmd + Delete
+            return triggerSelectedTaskAction(in: outlineView, action: onDeleteTask)
+        }
+        if flags == .command, (event.keyCode == 36 || event.keyCode == 76) { // Cmd + Return
+            return triggerSelectedTaskAction(in: outlineView, action: onEditTask)
+        }
+
         guard flags.isEmpty else { return false }
 
         switch event.keyCode {
+        case 120: // F2 inline rename
+            return triggerSelectedTaskAction(in: outlineView, action: onInlineRename)
         case 125: // Down arrow
             moveSelection(delta: 1, in: outlineView)
             return true
@@ -70,9 +87,20 @@ final class SmartGridKeyHandler {
         case "h":
             collapseOrSelectParent(in: outlineView)
             return true
+        case "e":
+            return triggerSelectedTaskAction(in: outlineView, action: onEditTask)
         default:
             return false
         }
+    }
+
+    private func triggerSelectedTaskAction(in outlineView: NSOutlineView, action: ((AnchorID) -> Void)?) -> Bool {
+        let row = outlineView.selectedRow
+        guard row >= 0, let taskItem = outlineView.item(atRow: row) as? SmartGridTaskItem else {
+            return false
+        }
+        action?(taskItem.anchorID)
+        return true
     }
 
     private func moveSelection(delta: Int, in outlineView: NSOutlineView) {

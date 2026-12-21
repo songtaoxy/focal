@@ -146,25 +146,40 @@ struct MacWorkspaceView: View {
             }
 
             if activeTasks.isEmpty {
-                VStack {
-                    SurfaceCard(tier: .tier1, padding: 20) {
-                        Text(coordinator.searchResults != nil ? "未找到匹配的任务。" : "当前视图下暂无任务。")
-                            .font(FocalTypography.body)
-                            .foregroundStyle(FocalColorPalette.secondaryText.color)
-                    }
-                    .padding(18)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                emptyTasksCard
             } else {
-                SmartGridBridgeView(coordinator: coordinator)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack(spacing: 0) {
+                    SmartGridBridgeView(coordinator: coordinator).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let editingAnchor = coordinator.editingTaskAnchor {
+                        Divider(); TaskEditorInspectorView(coordinator: coordinator, anchorID: editingAnchor)
+                    }
+                }
             }
         }
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
         .navigationTitle(activeTitle)
         .toolbar { toolbarContent }
+        .sheet(isPresented: $coordinator.isCreateTaskPresented) { NewTaskSheetView(coordinator: coordinator) }
         .macInboxTriageSupport(coordinator: coordinator)
+    }
+
+    private var emptyTasksCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SurfaceCard(tier: .tier1, padding: 20) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(coordinator.searchResults != nil ? "未找到匹配的任务。" : "当前视图下暂无任务。")
+                        .font(FocalTypography.body).foregroundStyle(FocalColorPalette.secondaryText.color)
+                    if coordinator.searchResults == nil {
+                        Button { coordinator.presentCreateTask() } label: { Label("新建任务", systemImage: "plus.circle.fill") }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .padding(18)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
     }
 
     private var hasHeaderBanners: Bool {
@@ -176,28 +191,17 @@ struct MacWorkspaceView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .automatic) {
-            Button {
-                Task { await coordinator.undo() }
-            } label: {
-                Label("撤销", systemImage: "arrow.uturn.backward")
-            }
-            .disabled(!coordinator.canUndo)
-            .help(coordinator.undoState.latestUndoLabel ?? "撤销上一字节级编辑")
-
-            Button {
-                Task { await coordinator.redo() }
-            } label: {
-                Label("重做", systemImage: "arrow.uturn.forward")
-            }
-            .disabled(!coordinator.canRedo)
-            .help(coordinator.undoState.latestRedoLabel ?? "重做字节级编辑")
-
-            Button {
-                Task { await coordinator.reindexAll() }
-            } label: {
-                Label("刷新索引", systemImage: "arrow.clockwise")
-            }
-            .disabled(coordinator.isLoading)
+            Button { coordinator.presentCreateTask() } label: { Label("新建任务", systemImage: "plus") }
+                .keyboardShortcut("n", modifiers: .command)
+                .help("新建任务写入 inbox.md 或指定文件 (⌘N)")
+            Button { Task { await coordinator.undo() } } label: { Label("撤销", systemImage: "arrow.uturn.backward") }
+                .disabled(!coordinator.canUndo)
+                .help(coordinator.undoState.latestUndoLabel ?? "撤销上一字节级编辑")
+            Button { Task { await coordinator.redo() } } label: { Label("重做", systemImage: "arrow.uturn.forward") }
+                .disabled(!coordinator.canRedo)
+                .help(coordinator.undoState.latestRedoLabel ?? "重做字节级编辑")
+            Button { Task { await coordinator.reindexAll() } } label: { Label("刷新索引", systemImage: "arrow.clockwise") }
+                .disabled(coordinator.isLoading)
         }
     }
 
