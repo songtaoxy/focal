@@ -11,6 +11,7 @@ from typing import List, Set, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ALLOWED_ROOT_ENTRIES: Set[str] = {
     ".git",
+    ".gitattributes",
     ".github",
     ".gitignore",
     "CHARTER.md",

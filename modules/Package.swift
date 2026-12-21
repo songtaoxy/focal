@@ -37,6 +37,11 @@ let package = Package(
             dependencies: ["FocalCore"],
             path: "tests/store-tests"
         ),
+        .testTarget(
+            name: "FocalSyncGitTests",
+            dependencies: ["FocalCore"],
+            path: "tests/sync-tests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )
