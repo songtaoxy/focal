@@ -151,7 +151,7 @@ struct MacWorkspaceView: View {
             if coordinator.isAnalyticsSelected {
                 WorkspaceAnalyticsView(coordinator: coordinator)
             } else if activeTasks.isEmpty {
-                emptyTasksCard
+                MacEmptyTasksCard(coordinator: coordinator)
             } else {
                 HStack(spacing: 0) {
                     SmartGridBridgeView(coordinator: coordinator).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -166,25 +166,6 @@ struct MacWorkspaceView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $coordinator.isCreateTaskPresented) { NewTaskSheetView(coordinator: coordinator) }
         .macInboxTriageSupport(coordinator: coordinator)
-    }
-
-    private var emptyTasksCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SurfaceCard(tier: .tier1, padding: 20) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(coordinator.searchResults != nil ? "未找到匹配的任务。" : "当前视图下暂无任务。")
-                        .font(FocalTypography.body).foregroundStyle(FocalColorPalette.secondaryText.color)
-                    if coordinator.searchResults == nil {
-                        Button { coordinator.presentCreateTask() } label: { Label("新建任务", systemImage: "plus.circle.fill") }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-            .padding(18)
-            Spacer()
-            MacEmptyRollupBar(coordinator: coordinator)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var hasHeaderBanners: Bool {
@@ -241,12 +222,7 @@ struct MacWorkspaceView: View {
         }
 
         if !coordinator.viewLoadIssues.isEmpty {
-            BorderlessPill(
-                text: "视图配置隔离异常 \(coordinator.viewLoadIssues.count)",
-                systemImage: "exclamationmark.circle",
-                tint: FocalColorPalette.priorityP1.color,
-                isMonospacedNumeric: true
-            )
+            MacViewIssuesBanner(coordinator: coordinator)
         }
     }
 
