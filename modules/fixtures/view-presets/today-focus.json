@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "today-focus",
+  "title": "Today Focus",
+  "filter": {
+    "statuses": ["todo", "doing", "blocked"],
+    "includePrivate": true
+  },
+  "groupBy": "priority",
+  "sortBy": "due",
+  "columns": [
+    "status",
+    "title",
+    "priority",
+    "due",
+    "est",
+    "act",
+    "module"
+  ],
+  "showLeafRollup": true
+}

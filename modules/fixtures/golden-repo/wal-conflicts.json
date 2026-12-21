@@ -1,0 +1,107 @@
+{
+  "description": "Offline dual-device concurrent WAL conflict scenarios for HLC LWW merge tests",
+  "scenarios": [
+    {
+      "name": "same-field-concurrent-status",
+      "operations": [
+        {
+          "opID": "mac-001",
+          "anchorID": "1c2d3f",
+          "field": "status",
+          "columnKey": null,
+          "value": "doing",
+          "hlc": "0000019c5d3a1000-0001-macbook",
+          "deviceID": "macbook",
+          "localOnly": false
+        },
+        {
+          "opID": "ios-001",
+          "anchorID": "1c2d3f",
+          "field": "status",
+          "columnKey": null,
+          "value": "done",
+          "hlc": "0000019c5d3a1000-0002-iphone",
+          "deviceID": "iphone",
+          "localOnly": false
+        }
+      ],
+      "expectedWinner": {
+        "anchorID": "1c2d3f",
+        "field": "status",
+        "value": "done",
+        "hlc": "0000019c5d3a1000-0002-iphone"
+      }
+    },
+    {
+      "name": "tie-break-by-node-id",
+      "operations": [
+        {
+          "opID": "dev-a-001",
+          "anchorID": "0a1b2c",
+          "field": "priority",
+          "columnKey": null,
+          "value": "p1",
+          "hlc": "0000019c5d3b0000-0000-alpha",
+          "deviceID": "alpha",
+          "localOnly": false
+        },
+        {
+          "opID": "dev-z-001",
+          "anchorID": "0a1b2c",
+          "field": "priority",
+          "columnKey": null,
+          "value": "p0",
+          "hlc": "0000019c5d3b0000-0000-zeta",
+          "deviceID": "zeta",
+          "localOnly": false
+        }
+      ],
+      "expectedWinner": {
+        "anchorID": "0a1b2c",
+        "field": "priority",
+        "value": "p0",
+        "hlc": "0000019c5d3b0000-0000-zeta"
+      }
+    },
+    {
+      "name": "disjoint-fields-preserve-both",
+      "operations": [
+        {
+          "opID": "mac-002",
+          "anchorID": "1c2d40",
+          "field": "due",
+          "columnKey": null,
+          "value": "2026-12-24",
+          "hlc": "0000019c5d3c0000-0001-macbook",
+          "deviceID": "macbook",
+          "localOnly": false
+        },
+        {
+          "opID": "ios-002",
+          "anchorID": "1c2d40",
+          "field": "customColumn",
+          "columnKey": "module",
+          "value": "perf",
+          "hlc": "0000019c5d3c0000-0000-iphone",
+          "deviceID": "iphone",
+          "localOnly": false
+        }
+      ]
+    },
+    {
+      "name": "private-local-only-isolation",
+      "operations": [
+        {
+          "opID": "mac-003",
+          "anchorID": "2e3f4g",
+          "field": "title",
+          "columnKey": null,
+          "value": "Rotate local API token #private",
+          "hlc": "0000019c5d3d0000-0001-macbook",
+          "deviceID": "macbook",
+          "localOnly": true
+        }
+      ]
+    }
+  ]
+}
