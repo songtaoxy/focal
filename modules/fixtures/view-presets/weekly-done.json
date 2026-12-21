@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "weekly-done",
+  "title": "Weekly Done",
+  "filter": {
+    "statuses": ["done"],
+    "includePrivate": true
+  },
+  "groupBy": "section",
+  "sortBy": "due",
+  "columns": [
+    "status",
+    "title",
+    "due",
+    "est",
+    "act",
+    "project"
+  ],
+  "showLeafRollup": true
+}
