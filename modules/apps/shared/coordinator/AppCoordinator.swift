@@ -6,20 +6,26 @@ import FocalCore
 /// All storage and filesystem operations execute inside `SpaceSession` and detached background tasks.
 @MainActor
 public final class AppCoordinator: ObservableObject {
-    @Published public private(set) var activeSession: SpaceSession?
-    @Published public private(set) var activeSpace: SpaceDescriptor?
-    @Published public private(set) var viewPresets: [ViewSpec]
-    @Published public private(set) var viewLoadIssues: [ViewSpecLoadIssue] = []
-    @Published public private(set) var selectedViewSpec: ViewSpec?
-    @Published public private(set) var snapshot: TaskGridSnapshot?
-    @Published public private(set) var searchResults: [TaskNode]?
-    @Published public private(set) var activeSearchQuery: String = ""
-    @Published public private(set) var includePrivate: Bool = true
-    @Published public private(set) var undoState: ByteUndoState = .empty
-    @Published public private(set) var isLoading: Bool = false
-    @Published public private(set) var errorBannerMessage: String?
-    @Published public private(set) var highlightedTaskAnchor: AnchorID?
-    @Published public private(set) var pendingCaptureDraft: String?
+    @Published public internal(set) var activeSession: SpaceSession?
+    @Published public internal(set) var activeSpace: SpaceDescriptor?
+    @Published public internal(set) var viewPresets: [ViewSpec]
+    @Published public internal(set) var viewLoadIssues: [ViewSpecLoadIssue] = []
+    @Published public internal(set) var selectedViewSpec: ViewSpec?
+    @Published public internal(set) var snapshot: TaskGridSnapshot?
+    @Published public internal(set) var searchResults: [TaskNode]?
+    @Published public internal(set) var activeSearchQuery: String = ""
+    @Published public internal(set) var includePrivate: Bool = true
+    @Published public internal(set) var undoState: ByteUndoState = .empty
+    @Published public internal(set) var isLoading: Bool = false
+    @Published public internal(set) var errorBannerMessage: String?
+    @Published public internal(set) var highlightedTaskAnchor: AnchorID?
+    @Published public internal(set) var pendingCaptureDraft: String?
+    @Published public internal(set) var registeredSpaces: [SpaceDescriptor] = []
+    @Published public internal(set) var backgroundSpaceChanges: [SpaceRegistryChangeEvent] = []
+    @Published public internal(set) var activeTimerAnchor: AnchorID?
+    @Published public internal(set) var activeTimerEndsAt: Date?
+    var spaceRegistry: SpaceRegistry?
+    var notificationScheduler: (any FocalNotificationSchedulerPort)?
 
     public var canUndo: Bool { undoState.canUndo }
     public var canRedo: Bool { undoState.canRedo }
@@ -225,7 +231,7 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
-    private func handleSessionChange(_ event: SpaceSessionChangeEvent) async {
+    func handleSessionChange(_ event: SpaceSessionChangeEvent) async {
         guard let session = activeSession else { return }
         if event.viewPresetsReloaded {
             let specs = await session.currentViewSpecs()
@@ -238,7 +244,7 @@ public final class AppCoordinator: ObservableObject {
         await refreshUndoState()
     }
 
-    private func refreshUndoState() async {
+    func refreshUndoState() async {
         guard let session = activeSession else {
             undoState = .empty
             return
@@ -246,7 +252,7 @@ public final class AppCoordinator: ObservableObject {
         undoState = await session.undoState()
     }
 
-    private func resolvePreferredView(from specs: [ViewSpec]) -> ViewSpec? {
+    func resolvePreferredView(from specs: [ViewSpec]) -> ViewSpec? {
         if let currentID = selectedViewSpec?.id,
            let match = specs.first(where: { $0.id == currentID }) {
             return match
@@ -254,7 +260,7 @@ public final class AppCoordinator: ObservableObject {
         return specs.first(where: { $0.id == ViewSpec.defaultTodayFocus.id }) ?? specs.first
     }
 
-    private func presentError(_ error: Error) {
+    func presentError(_ error: Error) {
         errorBannerMessage = String(describing: error)
     }
 

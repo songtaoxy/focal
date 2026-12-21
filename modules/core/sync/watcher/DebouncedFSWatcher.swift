@@ -11,7 +11,7 @@ public struct FileFingerprint: Sendable, Equatable, Hashable {
     }
 }
 
-/// Snapshot of non-hidden files inside a watched directory.
+/// Snapshot of non-hidden files inside a single watched directory level.
 public struct DirectorySnapshot: Sendable, Equatable {
     public let entries: [String: FileFingerprint]
 
@@ -57,51 +57,58 @@ public struct DirectorySnapshot: Sendable, Equatable {
     }
 }
 
-/// Debounced file-system change detector abstracting `DispatchSource` and deterministic snapshot diffs.
+/// Debounced file-system change detector supporting recursive subdirectory `DispatchSource` watching.
 public actor DebouncedFSWatcher {
     public let directoryURL: URL
     public let debounceNanoseconds: UInt64
+    public let recursive: Bool
+    public let ignoredDirectoryNames: Set<String>
 
-    private var lastSnapshot: DirectorySnapshot
+    private var lastFlatSnapshot: DirectorySnapshot
+    private var lastRecursiveSnapshot: RecursiveDirectorySnapshot
     private var pendingTask: Task<Void, Never>?
-    private var dirFD: Int32 = -1
-    private var source: DispatchSourceFileSystemObject?
+    private var sources: [String: DispatchSourceFileSystemObject] = [:]
     private var handler: (@Sendable ([String]) async -> Void)?
 
-    public init(directoryURL: URL, debounceNanoseconds: UInt64 = 50_000_000) {
+    public init(
+        directoryURL: URL,
+        debounceNanoseconds: UInt64 = 50_000_000,
+        recursive: Bool = true,
+        ignoredDirectoryNames: Set<String> = RecursiveDirectorySnapshot.defaultIgnoredDirectories
+    ) {
         self.directoryURL = directoryURL
         self.debounceNanoseconds = debounceNanoseconds
-        self.lastSnapshot = DirectorySnapshot.capture(directoryURL: directoryURL)
+        self.recursive = recursive
+        self.ignoredDirectoryNames = ignoredDirectoryNames
+        if recursive {
+            self.lastFlatSnapshot = DirectorySnapshot()
+            self.lastRecursiveSnapshot = RecursiveDirectorySnapshot.capture(
+                directoryURL: directoryURL,
+                ignoredDirectoryNames: ignoredDirectoryNames
+            )
+        } else {
+            self.lastFlatSnapshot = DirectorySnapshot.capture(directoryURL: directoryURL)
+            self.lastRecursiveSnapshot = RecursiveDirectorySnapshot()
+        }
     }
 
+    /// Starts watching the root directory (and all non-ignored subdirectories when `recursive` is true).
     public func start(onChange: @Sendable @escaping ([String]) async -> Void) throws {
         stop()
         self.handler = onChange
-        self.lastSnapshot = DirectorySnapshot.capture(directoryURL: directoryURL)
-
-        let fd = open(directoryURL.path, O_EVTONLY)
-        guard fd >= 0 else {
-            throw SyncBusError.ioFailure("Failed to open directory for watching: \(directoryURL.path)")
-        }
-        self.dirFD = fd
-
-        let dispatchSource = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd,
-            eventMask: [.write, .delete, .rename, .extend],
-            queue: DispatchQueue.global(qos: .utility)
-        )
-        dispatchSource.setEventHandler(handler: Self.makeEventHandler(for: self))
-        dispatchSource.setCancelHandler {
-            close(fd)
-        }
-        self.source = dispatchSource
-        dispatchSource.resume()
-    }
-
-    private nonisolated static func makeEventHandler(for watcher: DebouncedFSWatcher) -> () -> Void {
-        { [weak watcher] in
-            guard let watcher else { return }
-            Task { await watcher.notifyChangeBurst() }
+        if recursive {
+            let snapshot = RecursiveDirectorySnapshot.capture(
+                directoryURL: directoryURL,
+                ignoredDirectoryNames: ignoredDirectoryNames
+            )
+            self.lastRecursiveSnapshot = snapshot
+            try attachDirectorySource(relativePath: "", required: true)
+            for relativeDir in snapshot.directories.sorted() where !relativeDir.isEmpty {
+                try? attachDirectorySource(relativePath: relativeDir, required: false)
+            }
+        } else {
+            self.lastFlatSnapshot = DirectorySnapshot.capture(directoryURL: directoryURL)
+            try attachDirectorySource(relativePath: "", required: true)
         }
     }
 
@@ -118,28 +125,89 @@ public actor DebouncedFSWatcher {
         }
     }
 
-    /// Immediately computes and emits changed paths relative to the last observed snapshot.
+    /// Immediately computes and emits changed relative paths and syncs subdirectory watchers.
     @discardableResult
     public func flushDiff() async -> [String] {
-        let current = DirectorySnapshot.capture(directoryURL: directoryURL)
-        let changed = current.changedPaths(from: lastSnapshot)
-        lastSnapshot = current
+        let changed: [String]
+        if recursive {
+            let current = RecursiveDirectorySnapshot.capture(
+                directoryURL: directoryURL,
+                ignoredDirectoryNames: ignoredDirectoryNames
+            )
+            changed = current.changedPaths(from: lastRecursiveSnapshot)
+            syncDirectorySources(from: lastRecursiveSnapshot, to: current)
+            lastRecursiveSnapshot = current
+        } else {
+            let current = DirectorySnapshot.capture(directoryURL: directoryURL)
+            changed = current.changedPaths(from: lastFlatSnapshot)
+            lastFlatSnapshot = current
+        }
         if !changed.isEmpty, let handler {
             await handler(changed)
         }
         return changed
     }
 
+    /// Returns sorted relative directory paths currently monitored (`""` is the root directory).
+    public func watchedDirectoryPaths() -> [String] {
+        sources.keys.sorted()
+    }
+
+    /// Cancels all pending timers and releases every root and subdirectory `DispatchSource`.
     public func stop() {
         pendingTask?.cancel()
         pendingTask = nil
-        if let source {
-            source.cancel()
-            self.source = nil
-            self.dirFD = -1
-        } else if dirFD >= 0 {
-            close(dirFD)
-            dirFD = -1
+        for dispatchSource in sources.values {
+            dispatchSource.cancel()
+        }
+        sources.removeAll()
+    }
+
+    private func syncDirectorySources(
+        from previous: RecursiveDirectorySnapshot,
+        to current: RecursiveDirectorySnapshot
+    ) {
+        for removed in current.removedDirectories(from: previous) where !removed.isEmpty {
+            if let source = sources.removeValue(forKey: removed) {
+                source.cancel()
+            }
+        }
+        for added in current.addedDirectories(from: previous) where !added.isEmpty {
+            if sources[added] == nil {
+                try? attachDirectorySource(relativePath: added, required: false)
+            }
+        }
+    }
+
+    private func attachDirectorySource(relativePath: String, required: Bool) throws {
+        let targetURL = relativePath.isEmpty
+            ? directoryURL
+            : directoryURL.appendingPathComponent(relativePath, isDirectory: true)
+        let fd = open(targetURL.path, O_EVTONLY)
+        guard fd >= 0 else {
+            if required {
+                throw SyncBusError.ioFailure("Failed to open directory for watching: \(targetURL.path)")
+            }
+            return
+        }
+
+        let dispatchSource = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .delete, .rename, .extend],
+            queue: DispatchQueue.global(qos: .utility)
+        )
+        dispatchSource.setEventHandler(handler: Self.makeEventHandler(for: self))
+        dispatchSource.setCancelHandler {
+            close(fd)
+        }
+        sources[relativePath] = dispatchSource
+        dispatchSource.resume()
+    }
+
+    private nonisolated static func makeEventHandler(for watcher: DebouncedFSWatcher) -> () -> Void {
+        { [weak watcher] in
+            guard let watcher else { return }
+            Task { await watcher.notifyChangeBurst() }
         }
     }
 }
