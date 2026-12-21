@@ -134,52 +134,42 @@ struct MacWorkspaceView: View {
     }
 
     private var detailContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                headerBanners
-
-                if let snapshot = coordinator.snapshot,
-                   coordinator.searchResults == nil,
-                   coordinator.selectedViewSpec?.showLeafRollup != false {
-                    SurfaceCard(tier: .tier1, padding: 14) {
-                        LeafRollupBar(
-                            estimatedMinutes: snapshot.totalRollup.estimatedMinutesSum,
-                            actualMinutes: snapshot.totalRollup.actualMinutesSum,
-                            completedCount: snapshot.totalRollup.doneLeafCount,
-                            totalCount: snapshot.totalRollup.leafCount,
-                            label: "叶子工时汇总"
-                        )
-                    }
+        let activeTasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasHeaderBanners {
+                VStack(alignment: .leading, spacing: 8) {
+                    headerBanners
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                Divider()
+            }
 
-                let buckets = MacTaskGroupBucket.build(
-                    from: coordinator.searchResults ?? coordinator.snapshot?.tasks ?? [],
-                    groupBy: coordinator.searchResults != nil ? .none : (coordinator.selectedViewSpec?.groupBy ?? .none)
-                )
-                if buckets.isEmpty {
+            if activeTasks.isEmpty {
+                VStack {
                     SurfaceCard(tier: .tier1, padding: 20) {
                         Text(coordinator.searchResults != nil ? "未找到匹配的任务。" : "当前视图下暂无任务。")
                             .font(FocalTypography.body)
                             .foregroundStyle(FocalColorPalette.secondaryText.color)
                     }
-                } else {
-                    ForEach(buckets) { bucket in
-                        MacTaskGroupSection(
-                            bucket: bucket,
-                            highlightedAnchor: coordinator.highlightedTaskAnchor
-                        ) { anchorID, nextStatus in
-                            Task {
-                                await coordinator.toggleTaskStatus(anchorID: anchorID, to: nextStatus)
-                            }
-                        }
-                    }
+                    .padding(18)
+                    Spacer()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                SmartGridBridgeView(coordinator: coordinator)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(18)
         }
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
         .navigationTitle(activeTitle)
         .toolbar { toolbarContent }
+    }
+
+    private var hasHeaderBanners: Bool {
+        coordinator.pendingCaptureDraft != nil
+            || coordinator.errorBannerMessage != nil
+            || !coordinator.viewLoadIssues.isEmpty
     }
 
     @ToolbarContentBuilder
