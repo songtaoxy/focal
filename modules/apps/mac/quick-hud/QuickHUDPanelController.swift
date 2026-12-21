@@ -174,14 +174,59 @@ public final class QuickHUDPanelController: ObservableObject {
     }
 
     private func submitCapture(_ text: String) {
-        draftModel.text = ""
-        hide()
-        guard let activeCoordinator = coordinator,
-              let deepLinkURL = FocalIntentRoutes.url(for: .capture(text: text, source: "quick-hud")) else {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        guard let activeCoordinator = coordinator else {
+            draftModel.text = trimmed
             return
         }
-        Task { @MainActor in
-            await activeCoordinator.handleDeepLink(deepLinkURL)
+
+        // Preserve draft safely when no workspace is open or privacy fence blocks shared spooling.
+        guard let session = activeCoordinator.activeSession else {
+            draftModel.text = trimmed
+            activeCoordinator.pendingCaptureDraft = trimmed
+            activeCoordinator.errorBannerMessage = "当前无活跃仓库，捕获草稿已安全保留。"
+            return
+        }
+
+        if SpoolCodec.containsPrivacyMarker(in: trimmed) {
+            draftModel.text = trimmed
+            activeCoordinator.pendingCaptureDraft = trimmed
+            activeCoordinator.errorBannerMessage = "检测到 #private/@local，已阻断共享 _inbox_spool 并保留为本地草稿。"
+            return
+        }
+
+        Task { @MainActor [weak self, weak activeCoordinator] in
+            guard let activeCoordinator else { return }
+            let anchorID = session.codec.generateAnchorID()
+            let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1000.0))
+            let hlc = HLCTimestamp(physicalMs: nowMs, logical: 0, nodeID: "mac-quick-hud")
+            let iso = ISO8601DateFormatter().string(from: Date())
+            let payloadObject: [String: String] = [
+                "type": "quick_capture",
+                "anchorID": anchorID.rawValue,
+                "text": trimmed,
+                "source": "quick-hud",
+                "createdAtISO8601": iso
+            ]
+            do {
+                let payloadData = try JSONEncoder().encode(payloadObject)
+                let envelope = SyncEnvelope(
+                    anchorID: anchorID,
+                    hlcTimestamp: hlc.canonicalString,
+                    payload: payloadData
+                )
+                try await session.syncTransport.publish(envelope)
+                activeCoordinator.pendingCaptureDraft = nil
+                activeCoordinator.errorBannerMessage = nil
+                self?.draftModel.text = ""
+                self?.hide()
+            } catch {
+                self?.draftModel.text = trimmed
+                activeCoordinator.pendingCaptureDraft = trimmed
+                activeCoordinator.errorBannerMessage = "写入 _inbox_spool 失败，草稿已保留：\(error.localizedDescription)"
+            }
         }
     }
 
