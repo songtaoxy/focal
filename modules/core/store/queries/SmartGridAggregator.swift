@@ -6,6 +6,7 @@ final class SmartGridAggregator {
     private let connection: SQLiteConnection
     private let stmtCache: PreparedStmtCache
     private let rollupQuery: LeafRollupQuery
+    private let analyticsQuery: WorkspaceAnalyticsQuery
     private let decoder = JSONDecoder()
 
     private static let taskColumns = """
@@ -30,7 +31,16 @@ final class SmartGridAggregator {
     init(connection: SQLiteConnection, stmtCache: PreparedStmtCache) {
         self.connection = connection
         self.stmtCache = stmtCache
-        self.rollupQuery = LeafRollupQuery(stmtCache: stmtCache)
+        let rollup = LeafRollupQuery(stmtCache: stmtCache)
+        self.rollupQuery = rollup
+        self.analyticsQuery = WorkspaceAnalyticsQuery(stmtCache: stmtCache, rollupQuery: rollup)
+    }
+
+    func queryAnalytics(
+        includePrivate: Bool = true,
+        referenceDate: String? = nil
+    ) throws -> WorkspaceAnalyticsReport {
+        try analyticsQuery.execute(includePrivate: includePrivate, referenceDate: referenceDate)
     }
 
     func queryRollup(

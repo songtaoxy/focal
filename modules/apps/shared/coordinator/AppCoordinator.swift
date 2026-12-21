@@ -12,6 +12,8 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var viewLoadIssues: [ViewSpecLoadIssue] = []
     @Published public internal(set) var selectedViewSpec: ViewSpec?
     @Published public internal(set) var snapshot: TaskGridSnapshot?
+    @Published public internal(set) var analyticsReport: WorkspaceAnalyticsReport?
+    @Published public internal(set) var isAnalyticsSelected: Bool = false
     @Published public internal(set) var searchResults: [TaskNode]?
     @Published public internal(set) var activeSearchQuery: String = ""
     @Published public internal(set) var includePrivate: Bool = true
@@ -75,20 +77,15 @@ public final class AppCoordinator: ObservableObject {
 
     /// Closes the active session and clears derived UI snapshots.
     public func closeActiveSpace() async {
-        if let session = activeSession {
-            await session.close()
-        }
-        activeSession = nil
-        activeSpace = nil
-        snapshot = nil
-        searchResults = nil
-        activeSearchQuery = ""
-        undoState = .empty
-        highlightedTaskAnchor = nil
+        if let session = activeSession { await session.close() }
+        activeSession = nil; activeSpace = nil; snapshot = nil
+        analyticsReport = nil; isAnalyticsSelected = false
+        searchResults = nil; activeSearchQuery = ""
+        undoState = .empty; highlightedTaskAnchor = nil
     }
 
     public func selectView(_ spec: ViewSpec) async {
-        selectedViewSpec = spec
+        isAnalyticsSelected = false; selectedViewSpec = spec
         await refreshActiveView()
     }
 
@@ -101,16 +98,14 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func refreshActiveView() async {
-        guard let session = activeSession, let spec = selectedViewSpec else {
-            snapshot = nil
-            return
+        guard let session = activeSession else {
+            snapshot = nil; analyticsReport = nil; return
         }
-        do {
-            let viewSnapshot = try await session.applyView(spec, includePrivate: includePrivate)
-            snapshot = viewSnapshot.grid
-        } catch {
-            presentError(error)
-        }
+        if let spec = selectedViewSpec {
+            do { snapshot = try await session.applyView(spec, includePrivate: includePrivate).grid }
+            catch { presentError(error) }
+        } else { snapshot = nil }
+        await refreshAnalytics()
     }
 
     public func reindexAll() async {
@@ -175,6 +170,7 @@ public final class AppCoordinator: ObservableObject {
             searchResults = nil
             return
         }
+        isAnalyticsSelected = false
         guard let session = activeSession else {
             searchResults = []
             return

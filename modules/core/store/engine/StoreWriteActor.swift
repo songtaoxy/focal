@@ -51,6 +51,13 @@ actor StoreWriteActor {
         try aggregator.queryRollup(filter: filter, groupBy: groupBy)
     }
 
+    func queryAnalytics(
+        includePrivate: Bool = true,
+        referenceDate: String? = nil
+    ) throws -> WorkspaceAnalyticsReport {
+        try aggregator.queryAnalytics(includePrivate: includePrivate, referenceDate: referenceDate)
+    }
+
     func searchFTS(query: String, limit: Int) throws -> [TaskNode] {
         try aggregator.searchFTS(query: query, limit: limit)
     }
@@ -103,6 +110,13 @@ actor StoreReadActor {
         groupBy: TaskGroupKey
     ) throws -> (groups: [TaskGroupRollup], total: TaskGroupRollup) {
         try aggregator.queryRollup(filter: filter, groupBy: groupBy)
+    }
+
+    func queryAnalytics(
+        includePrivate: Bool = true,
+        referenceDate: String? = nil
+    ) throws -> WorkspaceAnalyticsReport {
+        try aggregator.queryAnalytics(includePrivate: includePrivate, referenceDate: referenceDate)
     }
 
     func searchFTS(query: String, limit: Int) throws -> [TaskNode] {
@@ -176,6 +190,17 @@ public final class FocalTaskStore: TaskStorePort, Sendable {
             return try await reader.queryRollup(filter: filter, groupBy: groupBy)
         }
         return try await writer.queryRollup(filter: filter, groupBy: groupBy)
+    }
+
+    /// Computes a workspace-wide analytics snapshot over the derived SQLite index.
+    public func queryAnalytics(
+        includePrivate: Bool = true,
+        referenceDate: String? = nil
+    ) async throws -> WorkspaceAnalyticsReport {
+        if let reader {
+            return try await reader.queryAnalytics(includePrivate: includePrivate, referenceDate: referenceDate)
+        }
+        return try await writer.queryAnalytics(includePrivate: includePrivate, referenceDate: referenceDate)
     }
 
     public func searchFTS(query: String, limit: Int = 50) async throws -> [TaskNode] {
