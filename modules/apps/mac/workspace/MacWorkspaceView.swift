@@ -83,6 +83,9 @@ struct MacWorkspaceView: View {
             .padding(.horizontal, 12)
 
             List {
+                Section("概览") {
+                    AnalyticsSidebarRow(coordinator: coordinator)
+                }
                 Section("视图预设") {
                     ForEach(coordinator.viewPresets, id: \.id) { spec in
                         presetRow(for: spec)
@@ -109,7 +112,7 @@ struct MacWorkspaceView: View {
     }
 
     private func presetRow(for spec: ViewSpec) -> some View {
-        let isSelected = coordinator.selectedViewSpec?.id == spec.id
+        let isSelected = !coordinator.isAnalyticsSelected && coordinator.selectedViewSpec?.id == spec.id
         return Button {
             Task { await coordinator.selectView(spec) }
         } label: {
@@ -145,7 +148,9 @@ struct MacWorkspaceView: View {
                 Divider()
             }
 
-            if activeTasks.isEmpty {
+            if coordinator.isAnalyticsSelected {
+                WorkspaceAnalyticsView(coordinator: coordinator)
+            } else if activeTasks.isEmpty {
                 emptyTasksCard
             } else {
                 HStack(spacing: 0) {
@@ -177,9 +182,9 @@ struct MacWorkspaceView: View {
             }
             .padding(18)
             Spacer()
+            MacEmptyRollupBar(coordinator: coordinator)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
     }
 
     private var hasHeaderBanners: Bool {
@@ -246,6 +251,7 @@ struct MacWorkspaceView: View {
     }
 
     private var activeTitle: String {
+        if coordinator.isAnalyticsSelected { return "统计概览" }
         if let results = coordinator.searchResults {
             return "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"
         }
