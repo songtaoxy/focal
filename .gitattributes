@@ -1,0 +1,2 @@
+# Preserve exact CRLF line endings for golden parser boundary fixture.
+modules/fixtures/golden-repo/areas/personal/crlf-boundary.md -text
