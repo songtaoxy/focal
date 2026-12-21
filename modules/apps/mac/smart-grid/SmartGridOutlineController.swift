@@ -60,6 +60,7 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
     private var highlightedAnchor: AnchorID?
     private var lastScrolledHighlight: AnchorID?
 
+    var editingActions = SmartGridEditingActions()
     var onToggleStatus: ((AnchorID, TaskStatus) -> Void)? {
         didSet { keyHandler.onToggleStatus = onToggleStatus }
     }
@@ -73,6 +74,7 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
     override init() {
         super.init()
         configureOutlineView()
+        configureEditingHooks()
         configureLayout()
     }
 
@@ -162,8 +164,13 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
             for: taskItem.task,
             column: spec,
             in: outlineView,
-            onToggleStatus: toggle
+            onToggleStatus: toggle,
+            onCommitTitle: editingActions.onCommitTitle
         )
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        if !isApplyingSnapshot { editingActions.onSelectTask?(currentSelectedAnchor()) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {

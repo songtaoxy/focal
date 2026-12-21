@@ -115,6 +115,7 @@ public struct ByteUndoEntry: Sendable, Equatable, Codable, Identifiable {
     public let inversePatches: [TaskLinePatch]
     public let lineSlices: [ByteLineSlice]
     public let label: String
+    public let documentMutation: ByteDocumentMutation?
 
     public init(
         id: UUID = UUID(),
@@ -124,7 +125,8 @@ public struct ByteUndoEntry: Sendable, Equatable, Codable, Identifiable {
         patches: [TaskLinePatch],
         inversePatches: [TaskLinePatch] = [],
         lineSlices: [ByteLineSlice],
-        label: String = ""
+        label: String = "",
+        documentMutation: ByteDocumentMutation? = nil
     ) {
         self.id = id
         self.filePath = filePath
@@ -134,6 +136,7 @@ public struct ByteUndoEntry: Sendable, Equatable, Codable, Identifiable {
         self.inversePatches = inversePatches
         self.lineSlices = lineSlices
         self.label = label
+        self.documentMutation = documentMutation
     }
 
     public var anchorIDs: Set<AnchorID> {

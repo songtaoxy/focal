@@ -124,7 +124,7 @@ public actor ByteUndoController {
         }
         let fileURL = try resolveFileURL(relativePath: candidate.filePath)
         let currentData = try Self.readDocumentBytes(at: fileURL, relativePath: candidate.filePath)
-        guard let applied = try journal.applyUndo(
+        guard let applied = try journal.applyUndoWithMutations(
             to: currentData,
             filePath: candidate.filePath,
             scope: candidate.scope
@@ -136,6 +136,7 @@ public actor ByteUndoController {
         if let onReindexFile {
             try await onReindexFile(fileURL, candidate.filePath, applied.document)
         }
+        try await ByteUndoArchiveSync.syncAfterUndo(entry: applied.entry, repoRootURL: repoRootURL, onReindex: onReindexFile)
         return applied.entry
     }
 
@@ -147,7 +148,7 @@ public actor ByteUndoController {
         }
         let fileURL = try resolveFileURL(relativePath: candidate.filePath)
         let currentData = try Self.readDocumentBytes(at: fileURL, relativePath: candidate.filePath)
-        guard let applied = try journal.applyRedo(
+        guard let applied = try journal.applyRedoWithMutations(
             to: currentData,
             filePath: candidate.filePath,
             scope: candidate.scope
@@ -159,7 +160,74 @@ public actor ByteUndoController {
         if let onReindexFile {
             try await onReindexFile(fileURL, candidate.filePath, applied.document)
         }
+        try await ByteUndoArchiveSync.syncAfterRedo(entry: applied.entry, repoRootURL: repoRootURL, onReindex: onReindexFile)
         return applied.entry
+    }
+
+    /// Appends a formatted task line (creating the target file if needed), records undo, and reindexes.
+    @discardableResult
+    public func appendTaskLine(
+        anchorID: AnchorID,
+        lineContent: String,
+        relativeFilePath: String,
+        scope: String = "default",
+        timestamp: TimeInterval = Date().timeIntervalSince1970,
+        label: String = ""
+    ) async throws -> ByteUndoEntry {
+        let fileURL = try resolveFileURL(relativePath: relativeFilePath)
+        let existed = FileManager.default.fileExists(atPath: fileURL.path)
+        let currentData = existed ? try Data(contentsOf: fileURL) : Data()
+        let appended = TaskDocumentMutator.appendTaskLine(lineContent, to: currentData)
+        try AtomicFileWriter.write(appended.updatedDocument, to: fileURL)
+        let mutation = ByteDocumentMutation(
+            kind: .appendLine, anchorID: anchorID, byteOffset: appended.byteOffset,
+            lineBytes: appended.insertedBytes, fileExistedBefore: existed
+        )
+        let recorded = journal.recordMutation(mutation, filePath: relativeFilePath, scope: scope, timestamp: timestamp, label: label)
+        self.journal = recorded.journal
+        if let onReindexFile {
+            try await onReindexFile(fileURL, relativeFilePath, appended.updatedDocument)
+        }
+        return recorded.entry
+    }
+
+    /// Removes a single task line, optionally copying it to an archive file, records undo, and reindexes.
+    @discardableResult
+    public func removeTaskLine(
+        anchorID: AnchorID,
+        relativeFilePath: String,
+        companionArchivePath: String? = nil,
+        archiveMonthKey: String? = nil,
+        scope: String = "default",
+        timestamp: TimeInterval = Date().timeIntervalSince1970,
+        label: String = ""
+    ) async throws -> ByteUndoEntry {
+        let fileURL = try resolveFileURL(relativePath: relativeFilePath)
+        let currentData = try Self.readDocumentBytes(at: fileURL, relativePath: relativeFilePath)
+        let removed = try TaskDocumentMutator.removeTaskLine(anchorID: anchorID, from: currentData)
+        var archiveLineBytes: Data?
+        if let archiveRel = companionArchivePath {
+            let archiveURL = try resolveFileURL(relativePath: archiveRel)
+            let synced = try ByteUndoArchiveSync.appendToArchive(
+                removedLineBytes: removed.removedBytes, archiveURL: archiveURL, monthKey: archiveMonthKey
+            )
+            archiveLineBytes = synced.insertedBytes
+            if let onReindexFile {
+                try await onReindexFile(archiveURL, archiveRel, synced.updatedArchive)
+            }
+        }
+        try AtomicFileWriter.write(removed.updatedDocument, to: fileURL)
+        let mutation = ByteDocumentMutation(
+            kind: .removeLine, anchorID: anchorID, byteOffset: removed.byteOffset,
+            lineBytes: removed.removedBytes, fileExistedBefore: true,
+            companionArchivePath: companionArchivePath, companionArchiveLineBytes: archiveLineBytes
+        )
+        let recorded = journal.recordMutation(mutation, filePath: relativeFilePath, scope: scope, timestamp: timestamp, label: label)
+        self.journal = recorded.journal
+        if let onReindexFile {
+            try await onReindexFile(fileURL, relativeFilePath, removed.updatedDocument)
+        }
+        return recorded.entry
     }
 
     /// Clears all recorded undo and redo entries.

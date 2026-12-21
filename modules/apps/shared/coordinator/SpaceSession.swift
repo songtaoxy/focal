@@ -45,6 +45,7 @@ public struct SpaceOpenResult: Sendable, Equatable {
 public enum SpaceSessionError: Error, Sendable, Equatable {
     case taskNotFound(AnchorID)
     case invalidRelativePath(String)
+    case emptyTaskTitle
 }
 
 /// Actor owning a single workspace's store, codec, view engine, sync transport, watcher, and byte undo.

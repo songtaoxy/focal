@@ -10,7 +10,12 @@ public struct TaskLinePatch: Sendable, Equatable, Hashable, Codable {
     public let newDue: String?
     public let clearDue: Bool
     public let newDone: String?
+    public let clearDone: Bool
+    public let newEstimatedMinutes: Int?
+    public let clearEstimatedMinutes: Bool
     public let newActualMinutes: Int?
+    public let clearActualMinutes: Bool
+    public let newTags: [String]?
     public let customColumnUpdates: [String: String?]
 
     public init(
@@ -22,7 +27,12 @@ public struct TaskLinePatch: Sendable, Equatable, Hashable, Codable {
         newDue: String? = nil,
         clearDue: Bool = false,
         newDone: String? = nil,
+        clearDone: Bool = false,
+        newEstimatedMinutes: Int? = nil,
+        clearEstimatedMinutes: Bool = false,
         newActualMinutes: Int? = nil,
+        clearActualMinutes: Bool = false,
+        newTags: [String]? = nil,
         customColumnUpdates: [String: String?] = [:]
     ) {
         self.anchorID = anchorID
@@ -33,7 +43,12 @@ public struct TaskLinePatch: Sendable, Equatable, Hashable, Codable {
         self.newDue = newDue
         self.clearDue = clearDue
         self.newDone = newDone
+        self.clearDone = clearDone
+        self.newEstimatedMinutes = newEstimatedMinutes
+        self.clearEstimatedMinutes = clearEstimatedMinutes
         self.newActualMinutes = newActualMinutes
+        self.clearActualMinutes = clearActualMinutes
+        self.newTags = newTags
         self.customColumnUpdates = customColumnUpdates
     }
 }

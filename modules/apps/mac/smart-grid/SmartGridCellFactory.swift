@@ -63,7 +63,8 @@ enum SmartGridCellFactory {
         for task: TaskNode,
         column: SmartGridColumnSpec,
         in outlineView: NSOutlineView,
-        onToggleStatus: @escaping (AnchorID, TaskStatus) -> Void
+        onToggleStatus: @escaping (AnchorID, TaskStatus) -> Void,
+        onCommitTitle: ((AnchorID, String) -> Void)? = nil
     ) -> NSView {
         switch column.kind {
         case .status:
@@ -72,7 +73,7 @@ enum SmartGridCellFactory {
             return cell
         case .title:
             let cell = reuse(titleID, in: outlineView) { SmartGridTitleCellView(identifier: titleID) }
-            cell.configure(task: task)
+            cell.configure(task: task, onCommitTitle: onCommitTitle)
             return cell
         case .priority:
             let cell = reuse(pillID, in: outlineView) { SmartGridPillCellView(identifier: pillID) }
@@ -192,24 +193,29 @@ final class SmartGridStatusCellView: NSTableCellView {
 @MainActor
 final class SmartGridTitleCellView: NSTableCellView {
     private let field = NSTextField(labelWithString: "")
+    private let editor = SmartGridInlineEditor()
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
         field.lineBreakMode = .byTruncatingTail; field.maximumNumberOfLines = 1
+        editor.attach(to: field)
         pinHorizontal(field, leading: 2, trailing: 6)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("Unsupported") }
 
-    func configure(task: TaskNode) {
+    func configure(task: TaskNode, onCommitTitle: ((AnchorID, String) -> Void)? = nil) {
         let closed = task.status == .done || task.status == .canceled
         let color = SmartGridPalette.nsColor(closed ? FocalColorPalette.tertiaryText : FocalColorPalette.primaryText)
         let font = NSFont.systemFont(ofSize: FocalTypography.bodyMetric.pointSize - 1, weight: task.status == .doing ? .medium : .regular)
         var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         if closed { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         field.attributedStringValue = NSAttributedString(string: task.title, attributes: attrs)
+        editor.updateContext(anchorID: task.anchorID, title: task.title, onCommit: onCommitTitle)
     }
+
+    func beginInlineRename() { editor.beginEditing() }
 }
 
 @MainActor
