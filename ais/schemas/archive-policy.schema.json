@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://focal.local/schemas/archive-policy.schema.json",
+  "title": "Focal Archive Policy",
+  "description": "Schema contract for automated cold-archiving of completed and canceled Focal tasks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "retentionDays",
+    "archiveDir",
+    "excludedTags",
+    "includePrivate"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "retentionDays": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 14,
+      "description": "Minimum age in calendar days since done:YYYY-MM-DD before a done or canceled task becomes eligible for archival."
+    },
+    "archiveDir": {
+      "type": "string",
+      "minLength": 1,
+      "default": "archive",
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$",
+      "description": "Relative directory path under the task repository root where YYYY-MM.md archive files are stored."
+    },
+    "excludedTags": {
+      "type": "array",
+      "uniqueItems": true,
+      "default": [],
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Task tags excluded from automated archival (matched case-insensitively with or without leading @/#)."
+    },
+    "includePrivate": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether tasks marked #private or @local are eligible for local repository archival."
+    }
+  }
+}
