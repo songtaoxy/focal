@@ -47,6 +47,11 @@ let package = Package(
             dependencies: ["FocalCore"],
             path: "tests/views-tests"
         ),
+        .testTarget(
+            name: "FocalAITests",
+            dependencies: ["FocalCore"],
+            path: "tests/ai-tests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )
