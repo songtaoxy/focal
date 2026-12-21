@@ -1,0 +1,225 @@
+#if os(macOS)
+import AppKit
+import Combine
+import FocalCore
+import SwiftUI
+
+/// Non-activating floating panel that accepts key input without stealing app activation.
+private final class QuickHUDPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        _ = sender
+        onEscape?()
+    }
+}
+
+/// Observable holder bridging SwiftUI input state directly into the prewarmed `NSHostingView`.
+@MainActor
+private final class QuickHUDDraftModel: ObservableObject {
+    @Published var text: String = ""
+}
+
+/// Prewarmed floating HUD controller designed for <10ms zero-focus-steal invocation above fullscreen IDEs.
+@MainActor
+public final class QuickHUDPanelController: ObservableObject {
+    @Published public private(set) var isVisible: Bool = false
+    @Published public private(set) var lastShowDurationMs: Double = 0
+
+    private weak var coordinator: AppCoordinator?
+    private let hotKeyPort: any QuickHUDHotKeyPort
+    private let hotKeyChord: QuickHUDHotKeyChord
+    private let draftModel = QuickHUDDraftModel()
+    private var panel: QuickHUDPanel?
+    private var isPrewarmed = false
+
+    public init(
+        coordinator: AppCoordinator? = nil,
+        hotKeyPort: any QuickHUDHotKeyPort = NoOpQuickHUDHotKeyPort(),
+        hotKeyChord: QuickHUDHotKeyChord = .shiftCommandSpace
+    ) {
+        self.coordinator = coordinator
+        self.hotKeyPort = hotKeyPort
+        self.hotKeyChord = hotKeyChord
+    }
+
+    deinit {
+        // Hotkey unregistration is expected via `teardown()` on @MainActor prior to exit.
+    }
+
+    /// Binds the coordinator and prewarms the hidden `NSPanel` once without recreating windows.
+    public func prewarm(coordinator: AppCoordinator? = nil) {
+        if let coordinator {
+            self.coordinator = coordinator
+        }
+        guard !isPrewarmed, let activeCoordinator = self.coordinator else { return }
+
+        let initialRect = NSRect(x: 0, y: 0, width: 560, height: 88)
+        let hudPanel = QuickHUDPanel(
+            contentRect: initialRect,
+            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        hudPanel.level = .floating
+        hudPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        hudPanel.isFloatingPanel = true
+        hudPanel.hidesOnDeactivate = false
+        hudPanel.isReleasedWhenClosed = false
+        hudPanel.isOpaque = false
+        hudPanel.backgroundColor = .clear
+        hudPanel.hasShadow = true
+        hudPanel.ignoresMouseEvents = false
+        hudPanel.alphaValue = 0
+        hudPanel.onEscape = { [weak self] in
+            self?.hide()
+        }
+
+        let hostView = NSHostingView(rootView: makeRootView(coordinator: activeCoordinator))
+        hostView.frame = initialRect
+        hudPanel.contentView = hostView
+        hudPanel.setContentSize(hostView.fittingSize)
+        hudPanel.contentView?.layoutSubtreeIfNeeded()
+        hudPanel.orderOut(nil)
+
+        self.panel = hudPanel
+        self.isPrewarmed = true
+
+        _ = hotKeyPort.register(chord: hotKeyChord) { [weak self] in
+            self?.toggle()
+        }
+    }
+
+    /// Shows the prewarmed panel by flipping `alphaValue` and `orderFrontRegardless()`.
+    public func show(prefill: String? = nil) {
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        if !isPrewarmed {
+            prewarm()
+        }
+        guard let hudPanel = panel else { return }
+
+        if let prefill {
+            draftModel.text = prefill
+        } else if draftModel.text.isEmpty, let pending = coordinator?.pendingCaptureDraft {
+            draftModel.text = pending
+        }
+
+        position(panel: hudPanel)
+        hudPanel.alphaValue = 1
+        hudPanel.orderFrontRegardless()
+        hudPanel.makeKey()
+        isVisible = true
+
+        let elapsed = clock.now - start
+        lastShowDurationMs = Double(elapsed.components.seconds) * 1_000.0
+            + Double(elapsed.components.attoseconds) / 1e15
+    }
+
+    /// Hides the panel using `orderOut` so the backing window stays warm for subsequent invocations.
+    public func hide() {
+        guard let hudPanel = panel else {
+            isVisible = false
+            return
+        }
+        hudPanel.alphaValue = 0
+        hudPanel.orderOut(nil)
+        isVisible = false
+    }
+
+    public func toggle() {
+        if isVisible {
+            hide()
+        } else {
+            show()
+        }
+    }
+
+    /// Routes `focal://capture` deep links directly into the prewarmed HUD.
+    @discardableResult
+    public func handleCaptureDeepLink(_ url: URL) -> Bool {
+        guard case let .capture(text, _)? = FocalIntentRoutes.parse(url) else {
+            return false
+        }
+        show(prefill: text)
+        return true
+    }
+
+    public func teardown() {
+        hotKeyPort.unregister()
+        hide()
+        panel = nil
+        isPrewarmed = false
+    }
+
+    private func makeRootView(coordinator: AppCoordinator) -> some View {
+        QuickHUDContainerView(
+            coordinator: coordinator,
+            draftModel: draftModel,
+            hotKeyHint: hotKeyChord.displayString,
+            onSubmit: { [weak self] text in
+                self?.submitCapture(text)
+            },
+            onDismiss: { [weak self] in
+                self?.hide()
+            },
+            onUndo: { [weak self] in
+                self?.triggerUndo()
+            }
+        )
+    }
+
+    private func submitCapture(_ text: String) {
+        draftModel.text = ""
+        hide()
+        guard let activeCoordinator = coordinator,
+              let deepLinkURL = FocalIntentRoutes.url(for: .capture(text: text, source: "quick-hud")) else {
+            return
+        }
+        Task { @MainActor in
+            await activeCoordinator.handleDeepLink(deepLinkURL)
+        }
+    }
+
+    private func triggerUndo() {
+        guard let activeCoordinator = coordinator else { return }
+        Task { @MainActor in
+            await activeCoordinator.undo()
+        }
+    }
+
+    private func position(panel hudPanel: NSPanel) {
+        let mouseLocation = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? NSScreen.main
+        guard let visibleFrame = screen?.visibleFrame else { return }
+        let size = hudPanel.frame.size
+        let x = visibleFrame.midX - (size.width / 2)
+        let y = visibleFrame.maxY - (visibleFrame.height * 0.24) - size.height
+        hudPanel.setFrameOrigin(NSPoint(x: x.rounded(), y: max(visibleFrame.minY + 40, y.rounded())))
+    }
+}
+
+private struct QuickHUDContainerView: View {
+    @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject var draftModel: QuickHUDDraftModel
+    let hotKeyHint: String
+    let onSubmit: (String) -> Void
+    let onDismiss: () -> Void
+    let onUndo: () -> Void
+
+    var body: some View {
+        QuickHUDView(
+            coordinator: coordinator,
+            draftText: $draftModel.text,
+            hotKeyHint: hotKeyHint,
+            onSubmit: onSubmit,
+            onDismiss: onDismiss,
+            onUndo: onUndo
+        )
+    }
+}
+#endif
