@@ -1,21 +1,89 @@
 import Foundation
 
-/// Strongly typed inline metadata tokens defined in CHARTER.md §4.
+/// Cold optional metadata fields allocated only when non-default values are present.
+@usableFromInline
+final class InlineMetaExtras: Sendable, Equatable, Hashable {
+    @usableFromInline let scheduled: String?
+    @usableFromInline let done: String?
+    @usableFromInline let remind: String?
+    @usableFromInline let recurrence: String?
+    @usableFromInline let estOverflow: Int?
+    @usableFromInline let actOverflow: Int?
+
+    @usableFromInline
+    init(
+        scheduled: String?,
+        done: String?,
+        remind: String?,
+        recurrence: String?,
+        estOverflow: Int?,
+        actOverflow: Int?
+    ) {
+        self.scheduled = scheduled
+        self.done = done
+        self.remind = remind
+        self.recurrence = recurrence
+        self.estOverflow = estOverflow
+        self.actOverflow = actOverflow
+    }
+
+    @usableFromInline
+    static func == (lhs: InlineMetaExtras, rhs: InlineMetaExtras) -> Bool {
+        lhs.scheduled == rhs.scheduled &&
+        lhs.done == rhs.done &&
+        lhs.remind == rhs.remind &&
+        lhs.recurrence == rhs.recurrence &&
+        lhs.estOverflow == rhs.estOverflow &&
+        lhs.actOverflow == rhs.actOverflow
+    }
+
+    @usableFromInline
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(scheduled)
+        hasher.combine(done)
+        hasher.combine(remind)
+        hasher.combine(recurrence)
+        hasher.combine(estOverflow)
+        hasher.combine(actOverflow)
+    }
+}
+
+/// Strongly typed inline metadata tokens defined in CHARTER.md §4 (compact 56B hot layout).
 public struct InlineMeta: Sendable, Equatable, Hashable, Codable {
     public static let privacyMarkers: Set<String> = ["#private", "@local"]
 
-    public let priority: Priority?
-    public let tags: [String]
-    public let isPrivate: Bool
-    public let due: String?
-    public let scheduled: String?
-    public let done: String?
-    public let remind: String?
-    public let estimatedMinutes: Int?
-    public let actualMinutes: Int?
-    public let recurrence: String?
-    public let customColumns: [String: String]
+    @usableFromInline static let absentMinutes: Int32 = Int32.min
 
+    public let tags: [String]
+    public let customColumns: [String: String]
+    public let due: String?
+    @usableFromInline let extras: InlineMetaExtras?
+    @usableFromInline let estRaw: Int32
+    @usableFromInline let actRaw: Int32
+    public let priority: Priority?
+    public let isPrivate: Bool
+
+    @inlinable public var scheduled: String? { extras?.scheduled }
+    @inlinable public var done: String? { extras?.done }
+    @inlinable public var remind: String? { extras?.remind }
+    @inlinable public var recurrence: String? { extras?.recurrence }
+
+    @inlinable public var estimatedMinutes: Int? {
+        if estRaw != Self.absentMinutes { return Int(estRaw) }
+        return extras?.estOverflow
+    }
+
+    @inlinable public var actualMinutes: Int? {
+        if actRaw != Self.absentMinutes { return Int(actRaw) }
+        return extras?.actOverflow
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case priority, tags, isPrivate, due, scheduled, done
+        case remind, estimatedMinutes, actualMinutes, recurrence, customColumns
+    }
+
+    @inlinable
     public init(
         priority: Priority? = nil,
         tags: [String] = [],
@@ -33,13 +101,73 @@ public struct InlineMeta: Sendable, Equatable, Hashable, Codable {
         self.tags = tags
         self.isPrivate = isPrivate
         self.due = due
-        self.scheduled = scheduled
-        self.done = done
-        self.remind = remind
-        self.estimatedMinutes = estimatedMinutes
-        self.actualMinutes = actualMinutes
-        self.recurrence = recurrence
         self.customColumns = customColumns
+
+        var estOverflow: Int? = nil
+        if let est = estimatedMinutes {
+            if est > Int(Int32.min) && est <= Int(Int32.max) {
+                self.estRaw = Int32(est)
+            } else {
+                self.estRaw = Self.absentMinutes
+                estOverflow = est
+            }
+        } else {
+            self.estRaw = Self.absentMinutes
+        }
+
+        var actOverflow: Int? = nil
+        if let act = actualMinutes {
+            if act > Int(Int32.min) && act <= Int(Int32.max) {
+                self.actRaw = Int32(act)
+            } else {
+                self.actRaw = Self.absentMinutes
+                actOverflow = act
+            }
+        } else {
+            self.actRaw = Self.absentMinutes
+        }
+
+        if scheduled == nil && done == nil && remind == nil && recurrence == nil &&
+           estOverflow == nil && actOverflow == nil {
+            self.extras = nil
+        } else {
+            self.extras = InlineMetaExtras(
+                scheduled: scheduled, done: done, remind: remind, recurrence: recurrence,
+                estOverflow: estOverflow, actOverflow: actOverflow
+            )
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            priority: try c.decodeIfPresent(Priority.self, forKey: .priority),
+            tags: try c.decode([String].self, forKey: .tags),
+            isPrivate: try c.decode(Bool.self, forKey: .isPrivate),
+            due: try c.decodeIfPresent(String.self, forKey: .due),
+            scheduled: try c.decodeIfPresent(String.self, forKey: .scheduled),
+            done: try c.decodeIfPresent(String.self, forKey: .done),
+            remind: try c.decodeIfPresent(String.self, forKey: .remind),
+            estimatedMinutes: try c.decodeIfPresent(Int.self, forKey: .estimatedMinutes),
+            actualMinutes: try c.decodeIfPresent(Int.self, forKey: .actualMinutes),
+            recurrence: try c.decodeIfPresent(String.self, forKey: .recurrence),
+            customColumns: try c.decode([String: String].self, forKey: .customColumns)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(priority, forKey: .priority)
+        try c.encode(tags, forKey: .tags)
+        try c.encode(isPrivate, forKey: .isPrivate)
+        try c.encodeIfPresent(due, forKey: .due)
+        try c.encodeIfPresent(scheduled, forKey: .scheduled)
+        try c.encodeIfPresent(done, forKey: .done)
+        try c.encodeIfPresent(remind, forKey: .remind)
+        try c.encodeIfPresent(estimatedMinutes, forKey: .estimatedMinutes)
+        try c.encodeIfPresent(actualMinutes, forKey: .actualMinutes)
+        try c.encodeIfPresent(recurrence, forKey: .recurrence)
+        try c.encode(customColumns, forKey: .customColumns)
     }
 
     /// True when task must trip the physical network/AI circuit breaker.

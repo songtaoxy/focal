@@ -27,6 +27,11 @@ let package = Package(
             dependencies: ["FocalCore", "FocalDesign"],
             path: "tests/core-tests"
         ),
+        .testTarget(
+            name: "FocalCodecTests",
+            dependencies: ["FocalCore"],
+            path: "tests/codec-tests"
+        ),
     ],
     swiftLanguageModes: [.v6]
 )
