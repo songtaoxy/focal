@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://focal.local/schemas/view-spec.schema.json",
+  "title": "Focal View Specification",
+  "description": "Schema contract for views/*.json declarative SmartGrid presets.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "title",
+    "filter",
+    "groupBy",
+    "sortBy",
+    "columns",
+    "showLeafRollup"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "filter": {
+      "$ref": "#/$defs/filterSpec"
+    },
+    "groupBy": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["none", "status", "priority", "project", "section"]
+        },
+        {
+          "type": "string",
+          "pattern": "^custom:[A-Za-z0-9_-]+$"
+        }
+      ]
+    },
+    "sortBy": {
+      "type": "string",
+      "enum": ["lineOrder", "priority", "due", "status", "title"]
+    },
+    "columns": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "showLeafRollup": {
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "filterSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "statuses": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["todo", "doing", "blocked", "done", "canceled"]
+          }
+        },
+        "priorities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["p0", "p1", "p2", "p3"]
+          }
+        },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "projectPathPrefix": {
+          "type": "string"
+        },
+        "searchQuery": {
+          "type": "string"
+        },
+        "includePrivate": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}
