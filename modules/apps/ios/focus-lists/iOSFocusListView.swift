@@ -120,6 +120,7 @@ struct iOSFocusListView: View {
                     selectedPresetID = id
                 }
             }
+            .iosHybridVoiceOverlay(coordinator: coordinator)
         }
     }
 

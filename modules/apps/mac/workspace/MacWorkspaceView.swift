@@ -164,6 +164,7 @@ struct MacWorkspaceView: View {
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
         .navigationTitle(activeTitle)
         .toolbar { toolbarContent }
+        .macInboxTriageSupport(coordinator: coordinator)
     }
 
     private var hasHeaderBanners: Bool {
@@ -206,7 +207,7 @@ struct MacWorkspaceView: View {
             SurfaceCard(tier: .tier2, padding: 10) {
                 HStack {
                     Image(systemName: "link").foregroundStyle(FocalColorPalette.accent.color)
-                    Text(draft.isEmpty ? "收到深链捕获请求 (QuickHUD 将在 Wave 3 接入)" : "深链捕获草稿：\(draft)")
+                    Text(draft.isEmpty ? "收到深链捕获请求（可按 ⌘⇧Space 唤起 QuickHUD 继续编辑）" : "深链捕获草稿：\(draft)")
                         .font(FocalTypography.caption)
                     Spacer()
                     Button("忽略") { _ = coordinator.consumePendingCaptureDraft() }

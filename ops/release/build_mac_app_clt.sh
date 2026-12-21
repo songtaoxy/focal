@@ -117,10 +117,25 @@ cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
   <string>0.1.0</string>
   <key>CFBundleVersion</key>
   <string>1</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.focal.app.deeplink</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>focal</string>
+      </array>
+    </dict>
+  </array>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Focal 需要访问麦克风以支持语音快速捕获与端云混合转写。</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Focal 需要语音识别权限以在本地生成任务草稿原文。</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>
