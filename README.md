@@ -14,11 +14,16 @@
 - `tools/`：静态架构门禁、性能基准与生态桥接脚本。
 - `ops/`：XcodeGen 工程描述、xcconfig、Makefile 与 CI 质量门禁。
 
-## 快速校验命令
+## 快速校验与构建命令
 
 ```bash
-make -C ops lint       # 运行四域洁净、250行红线、单向依赖与零外部SPM检查
-make -C ops test-core  # 运行 Swift 6 内核单元测试
-make -C ops generate   # 通过 XcodeGen 生成工程至 ops/.generated/
-make -C ops verify     # 串行执行以上全部质量门禁
+make -C ops lint           # 运行四域洁净、250行红线、单向依赖与零外部SPM检查
+make -C ops test-core      # 运行 Swift 6 内核单元测试
+make -C ops generate       # 通过 XcodeGen 生成工程与共享 schemes 至 ops/.generated/
+make -C ops verify         # 串行执行以上全部质量门禁
+make -C ops build-mac-clt  # 零 Xcode 编译打包 FocalMac.app（可传 CONFIG=release）
+make -C ops build-mac      # 需完整 Xcode：构建 Release 版 FocalMac.app
+make -C ops build-ios      # 需完整 Xcode：构建 Release 版 FocaliOS 模拟器包
+make -C ops install-cli    # 安装 focalstart 快捷命令至 ~/.local/bin/focalstart
+focalstart                 # 杀掉已有 FocalMac 进程并重启应用（支持 -b/-r/-s）
 ```
