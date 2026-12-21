@@ -1,0 +1,8 @@
+// Focal shared build settings (Swift 6 bare-metal baseline)
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+MACOSX_DEPLOYMENT_TARGET = 15.0
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+CODE_SIGNING_ALLOWED = NO
+
+#include? "local.xcconfig"

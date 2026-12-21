@@ -1,0 +1,54 @@
+name: Focal
+options:
+  bundleIdPrefix: com.focal.app
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+configFiles:
+  Debug: ../config/base.xcconfig
+  Release: ../config/base.xcconfig
+
+targets:
+  FocalCore:
+    type: framework
+    platform: [macOS, iOS]
+    sources:
+      - path: ../../modules/core
+
+  FocalDesign:
+    type: framework
+    platform: [macOS, iOS]
+    sources:
+      - path: ../../modules/design
+    dependencies:
+      - target: FocalCore_${platform}
+
+  FocalMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../../modules/apps/mac
+      - path: ../../modules/apps/shared
+    dependencies:
+      - target: FocalCore_macOS
+      - target: FocalDesign_macOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_NAME: FocalMac
+
+  FocaliOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../../modules/apps/ios
+      - path: ../../modules/apps/shared
+    dependencies:
+      - target: FocalCore_iOS
+      - target: FocalDesign_iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_NAME: FocaliOS

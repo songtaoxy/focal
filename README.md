@@ -1,0 +1,24 @@
+# Focal
+
+面向 macOS 15+ 与 iOS 18+ 的 AI 原生 Markdown 待办与多维任务管理系统。
+
+## 唯一权威入口
+
+- 全仓最高架构与产品宪章见 [CHARTER.md](./CHARTER.md)。
+- AI 协作路由与归档设计资料索引见 [ais/rules/00-index.md](./ais/rules/00-index.md)。
+
+## 四域目录结构
+
+- `ais/`：AI 协作规则、提示词模板、契约 Schema 与前期设计归档。
+- `modules/`：Swift 6 源码包（`core/`、`design/`、`apps/`、`tests/`）。
+- `tools/`：静态架构门禁、性能基准与生态桥接脚本。
+- `ops/`：XcodeGen 工程描述、xcconfig、Makefile 与 CI 质量门禁。
+
+## 快速校验命令
+
+```bash
+make -C ops lint       # 运行四域洁净、250行红线、单向依赖与零外部SPM检查
+make -C ops test-core  # 运行 Swift 6 内核单元测试
+make -C ops generate   # 通过 XcodeGen 生成工程至 ops/.generated/
+make -C ops verify     # 串行执行以上全部质量门禁
+```

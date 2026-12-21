@@ -1,0 +1,32 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "Focal",
+    platforms: [
+        .macOS(.v15),
+        .iOS(.v18),
+    ],
+    products: [
+        .library(name: "FocalCore", targets: ["FocalCore"]),
+        .library(name: "FocalDesign", targets: ["FocalDesign"]),
+    ],
+    dependencies: [],
+    targets: [
+        .target(
+            name: "FocalCore",
+            path: "core"
+        ),
+        .target(
+            name: "FocalDesign",
+            dependencies: ["FocalCore"],
+            path: "design"
+        ),
+        .testTarget(
+            name: "FocalCoreTests",
+            dependencies: ["FocalCore", "FocalDesign"],
+            path: "tests/core-tests"
+        ),
+    ],
+    swiftLanguageModes: [.v6]
+)

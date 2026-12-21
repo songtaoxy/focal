@@ -1,0 +1,34 @@
+# macOS & Editor
+.DS_Store
+*.swp
+*~
+
+# SwiftPM & Xcode / XcodeGen
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+xcuserdata/
+*.xcuserdata/
+ops/.generated/
+
+# Private signing & local secrets
+ops/config/local.xcconfig
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+
+# Python, databases, logs & build artifacts
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
+*.db
+*.sqlite
+*.sqlite-*
+dist/
+*.dmg
+*.ipa
