@@ -52,3 +52,22 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_NAME: FocaliOS
+
+schemes:
+  FocalMac:
+    build:
+      targets:
+        FocalMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+
+  FocaliOS:
+    build:
+      targets:
+        FocaliOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release

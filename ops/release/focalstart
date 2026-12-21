@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve symlink so focalstart works cleanly from ~/.local/bin/focalstart.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="${DIR}/${SOURCE}"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+REPO_ROOT="$(cd -P "${SCRIPT_DIR}/../.." && pwd)"
+APP_DIR="${REPO_ROOT}/ops/.generated/FocalMac.app"
+PROCESS_NAME="FocalMac"
+
+FORCE_BUILD=0
+STOP_ONLY=0
+CONFIG="debug"
+
+for arg in "$@"; do
+  case "$arg" in
+    -b|--build)
+      FORCE_BUILD=1
+      ;;
+    -r|--release)
+      CONFIG="release"
+      ;;
+    -s|--stop)
+      STOP_ONLY=1
+      ;;
+    -h|--help)
+      cat <<'EOF'
+Usage: focalstart [options]
+  (default)       Kill existing FocalMac process, build if missing, and open FocalMac.app
+  -b, --build     Force rebuild via Command Line Tools before starting
+  -r, --release   Use release configuration when building
+  -s, --stop      Stop existing FocalMac process without restarting
+  -h, --help      Show this help message
+EOF
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg (use --help for usage)" >&2
+      exit 1
+      ;;
+  esac
+done
+
+EXISTING_PIDS="$(pgrep -x "$PROCESS_NAME" 2>/dev/null || true)"
+if [ -n "$EXISTING_PIDS" ]; then
+  echo "Stopping existing ${PROCESS_NAME} (PID: $(echo "$EXISTING_PIDS" | tr '\n' ' ' | sed 's/ *$//'))..."
+  pkill -TERM -x "$PROCESS_NAME" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if ! pgrep -x "$PROCESS_NAME" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+  if pgrep -x "$PROCESS_NAME" >/dev/null 2>&1; then
+    pkill -KILL -x "$PROCESS_NAME" 2>/dev/null || true
+    sleep 0.2
+  fi
+fi
+
+if [ "$STOP_ONLY" -eq 1 ]; then
+  echo "${PROCESS_NAME} stopped."
+  exit 0
+fi
+
+if [ "$FORCE_BUILD" -eq 1 ] || [ ! -d "$APP_DIR" ]; then
+  bash "${SCRIPT_DIR}/build_mac_app_clt.sh" "$CONFIG"
+fi
+
+echo "Launching ${APP_DIR}..."
+open -n "$APP_DIR"
+
+sleep 0.3
+NEW_PIDS="$(pgrep -x "$PROCESS_NAME" 2>/dev/null || true)"
+if [ -n "$NEW_PIDS" ]; then
+  echo "Started ${PROCESS_NAME} (PID: $(echo "$NEW_PIDS" | tr '\n' ' ' | sed 's/ *$//'))."
+else
+  echo "Launch requested for ${APP_DIR}."
+fi

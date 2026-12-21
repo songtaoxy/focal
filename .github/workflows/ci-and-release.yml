@@ -15,3 +15,42 @@ jobs:
         run: brew install xcodegen
       - name: Run M0 Quality Gate
         run: bash ops/ci/run_quality_gate.sh
+      - name: Build FocalMac.app
+        run: |
+          xcodebuild \
+            -project ops/.generated/Focal.xcodeproj \
+            -scheme FocalMac \
+            -configuration Release \
+            -destination 'platform=macOS' \
+            -derivedDataPath ops/.generated/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Build FocaliOS.app (Simulator)
+        run: |
+          xcodebuild \
+            -project ops/.generated/Focal.xcodeproj \
+            -scheme FocaliOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ops/.generated/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package App Artifacts
+        run: |
+          mkdir -p ops/.generated/artifacts
+          ditto -c -k --sequesterRsrc --keepParent \
+            ops/.generated/DerivedData/Build/Products/Release/FocalMac.app \
+            ops/.generated/artifacts/FocalMac.app.zip
+          ditto -c -k --sequesterRsrc --keepParent \
+            ops/.generated/DerivedData/Build/Products/Release-iphonesimulator/FocaliOS.app \
+            ops/.generated/artifacts/FocaliOS-simulator.app.zip
+      - name: Upload FocalMac Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocalMac-app
+          path: ops/.generated/artifacts/FocalMac.app.zip
+      - name: Upload FocaliOS Simulator Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocaliOS-simulator-app
+          path: ops/.generated/artifacts/FocaliOS-simulator.app.zip

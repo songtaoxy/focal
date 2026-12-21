@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Zero-Xcode macOS .app builder using Apple Command Line Tools (Swift 6 + MacOSX SDK).
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CONFIG_RAW="${1:-${CONFIGURATION:-debug}}"
+CONFIG="$(printf '%s' "$CONFIG_RAW" | tr '[:upper:]' '[:lower:]')"
+
+case "$CONFIG" in
+  debug)
+    SWIFT_OPT_FLAGS=(-Onone -g)
+    ;;
+  release)
+    SWIFT_OPT_FLAGS=(-O -whole-module-optimization)
+    ;;
+  *)
+    echo "Usage: $0 [debug|release]" >&2
+    exit 1
+    ;;
+esac
+
+SDK_PATH="$(xcrun --show-sdk-path)"
+ARCH="$(uname -m)"
+TARGET="${ARCH}-apple-macosx15.0"
+BUILD_ROOT="${REPO_ROOT}/ops/.generated/clt-build/${CONFIG}"
+MODULES_OUT="${BUILD_ROOT}/modules"
+APP_DIR="${REPO_ROOT}/ops/.generated/FocalMac.app"
+APP_MACOS_DIR="${APP_DIR}/Contents/MacOS"
+APP_BIN="${APP_MACOS_DIR}/FocalMac"
+
+rm -rf "$BUILD_ROOT" "$APP_DIR"
+mkdir -p "$MODULES_OUT" "$APP_MACOS_DIR"
+
+collect_swift_sources() {
+  local dir="$1"
+  find "$dir" -type f -name '*.swift' | sort
+}
+
+CORE_SOURCES=()
+while IFS= read -r line; do CORE_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/core")
+DESIGN_SOURCES=()
+while IFS= read -r line; do DESIGN_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/design")
+APP_SOURCES=()
+while IFS= read -r line; do APP_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/apps/shared")
+while IFS= read -r line; do APP_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/apps/mac")
+
+if [ "${#CORE_SOURCES[@]}" -eq 0 ] || [ "${#DESIGN_SOURCES[@]}" -eq 0 ] || [ "${#APP_SOURCES[@]}" -eq 0 ]; then
+  echo "Error: missing Swift source files under modules/{core,design,apps}." >&2
+  exit 1
+fi
+
+COMMON_FLAGS=(
+  -swift-version 6
+  -strict-concurrency=complete
+  -sdk "$SDK_PATH"
+  -target "$TARGET"
+  "${SWIFT_OPT_FLAGS[@]}"
+)
+
+echo "[1/4] Building FocalCore (${CONFIG}, ${TARGET})..."
+swiftc \
+  "${COMMON_FLAGS[@]}" \
+  -parse-as-library \
+  -emit-library -static \
+  -module-name FocalCore \
+  -emit-module \
+  -emit-module-path "${MODULES_OUT}/FocalCore.swiftmodule" \
+  -o "${BUILD_ROOT}/libFocalCore.a" \
+  "${CORE_SOURCES[@]}"
+
+echo "[2/4] Building FocalDesign (${CONFIG}, ${TARGET})..."
+swiftc \
+  "${COMMON_FLAGS[@]}" \
+  -parse-as-library \
+  -I "$MODULES_OUT" \
+  -emit-library -static \
+  -module-name FocalDesign \
+  -emit-module \
+  -emit-module-path "${MODULES_OUT}/FocalDesign.swiftmodule" \
+  -o "${BUILD_ROOT}/libFocalDesign.a" \
+  "${DESIGN_SOURCES[@]}"
+
+echo "[3/4] Linking FocalMac executable..."
+swiftc \
+  "${COMMON_FLAGS[@]}" \
+  -parse-as-library \
+  -I "$MODULES_OUT" \
+  -module-name FocalMac \
+  -o "${BUILD_ROOT}/FocalMac" \
+  "${APP_SOURCES[@]}" \
+  "${BUILD_ROOT}/libFocalDesign.a" \
+  "${BUILD_ROOT}/libFocalCore.a"
+cp "${BUILD_ROOT}/FocalMac" "$APP_BIN"
+chmod +x "$APP_BIN"
+
+echo "[4/4] Assembling and ad-hoc signing FocalMac.app..."
+cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh_CN</string>
+  <key>CFBundleDisplayName</key>
+  <string>Focal</string>
+  <key>CFBundleExecutable</key>
+  <string>FocalMac</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.focal.app.FocalMac</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Focal</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>15.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>
+PLIST
+
+codesign --force --deep --sign - "$APP_DIR" >/dev/null
+echo "Built: ${APP_DIR}"
