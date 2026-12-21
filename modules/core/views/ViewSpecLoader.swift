@@ -1,15 +1,50 @@
 import Foundation
 
+/// Category distinguishing first-time uninitialized directories from corrupt or duplicate view specs.
+public enum ViewSpecLoadIssueKind: String, Sendable, Equatable, Codable {
+    case missingViewsDirectory
+    case unreadableDirectory
+    case unreadableFile
+    case invalidSpec
+    case duplicateViewID
+}
+
 /// Isolated error record for a single corrupt or invalid `views/*.json` file.
 public struct ViewSpecLoadIssue: Sendable, Equatable {
     public let fileName: String
     public let filePath: String
     public let reason: String
+    public let kind: ViewSpecLoadIssueKind
 
-    public init(fileName: String, filePath: String, reason: String) {
+    public init(
+        fileName: String,
+        filePath: String,
+        reason: String,
+        kind: ViewSpecLoadIssueKind = .invalidSpec
+    ) {
         self.fileName = fileName
         self.filePath = filePath
         self.reason = reason
+        self.kind = kind
+    }
+}
+
+public extension Collection where Element == ViewSpecLoadIssue {
+    /// True when the only reported issue is a missing `views/` directory (first-time normal folder).
+    var isMissingViewsDirectoryOnly: Bool {
+        !isEmpty && allSatisfy { $0.kind == .missingViewsDirectory }
+    }
+
+    /// True when at least one issue reflects corrupt JSON, duplicate view IDs, or read failures.
+    var hasCorruptOrDuplicateIssues: Bool {
+        contains { $0.kind != .missingViewsDirectory }
+    }
+
+    /// Count of issues unrelated to a missing `views/` directory.
+    var corruptOrDuplicateCount: Int {
+        reduce(0) { count, issue in
+            issue.kind == .missingViewsDirectory ? count : count + 1
+        }
     }
 }
 
@@ -18,6 +53,9 @@ public struct ViewSpecLoadResult: Sendable, Equatable {
     public let specs: [ViewSpec]
     public let issues: [ViewSpecLoadIssue]
     public let usedFallback: Bool
+
+    public var isMissingViewsDirectoryOnly: Bool { issues.isMissingViewsDirectoryOnly }
+    public var hasCorruptOrDuplicateIssues: Bool { issues.hasCorruptOrDuplicateIssues }
 
     public init(specs: [ViewSpec], issues: [ViewSpecLoadIssue], usedFallback: Bool) {
         self.specs = specs
@@ -38,11 +76,13 @@ public struct ViewSpecLoader: Sendable {
     public func loadDirectory(at directoryURL: URL) -> ViewSpecLoadResult {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: directoryURL.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+        let exists = fm.fileExists(atPath: directoryURL.path, isDirectory: &isDirectory)
+        guard exists, isDirectory.boolValue else {
             let issue = ViewSpecLoadIssue(
                 fileName: directoryURL.lastPathComponent,
                 filePath: directoryURL.path,
-                reason: "directory missing or not a directory"
+                reason: exists ? "views path exists but is not a directory" : "directory missing",
+                kind: exists ? .unreadableDirectory : .missingViewsDirectory
             )
             return ViewSpecLoadResult(specs: fallbackPresets, issues: [issue], usedFallback: true)
         }
@@ -60,7 +100,8 @@ public struct ViewSpecLoader: Sendable {
             let issue = ViewSpecLoadIssue(
                 fileName: directoryURL.lastPathComponent,
                 filePath: directoryURL.path,
-                reason: "failed to read directory: \(error)"
+                reason: "failed to read directory: \(error)",
+                kind: .unreadableDirectory
             )
             return ViewSpecLoadResult(specs: fallbackPresets, issues: [issue], usedFallback: true)
         }
@@ -78,7 +119,8 @@ public struct ViewSpecLoader: Sendable {
                 issues.append(ViewSpecLoadIssue(
                     fileName: url.lastPathComponent,
                     filePath: url.path,
-                    reason: "failed to read file: \(error)"
+                    reason: "failed to read file: \(error)",
+                    kind: .unreadableFile
                 ))
             }
         }
@@ -108,7 +150,8 @@ public struct ViewSpecLoader: Sendable {
                     issues.append(ViewSpecLoadIssue(
                         fileName: entry.fileName,
                         filePath: entry.filePath,
-                        reason: "duplicate view id '\(spec.id)'"
+                        reason: "duplicate view id '\(spec.id)'",
+                        kind: .duplicateViewID
                     ))
                     continue
                 }
@@ -117,7 +160,8 @@ public struct ViewSpecLoader: Sendable {
                 issues.append(ViewSpecLoadIssue(
                     fileName: entry.fileName,
                     filePath: entry.filePath,
-                    reason: String(describing: error)
+                    reason: String(describing: error),
+                    kind: .invalidSpec
                 ))
             }
         }
