@@ -8,25 +8,61 @@ struct MacEmptyTasksCard: View {
     @ObservedObject var coordinator: AppCoordinator
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SurfaceCard(tier: .tier1, padding: 20) {
-                content
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView(.vertical, showsIndicators: true) {
+                SurfaceCard(tier: .tier1, padding: 20) {
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
             }
-            .padding(18)
-            Spacer()
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             MacEmptyRollupBar(coordinator: coordinator)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
     }
 
     @ViewBuilder
     private var content: some View {
         if coordinator.searchResults != nil {
             searchEmptyContent
+        } else if let projectPath = coordinator.selectedProjectPath {
+            selectedProjectEmptyContent(projectPath: projectPath)
         } else if (coordinator.analyticsReport?.totalCount ?? 0) == 0 {
             workspaceEmptyContent
         } else {
             filteredViewEmptyContent
+        }
+    }
+
+    private func selectedProjectEmptyContent(projectPath: String) -> some View {
+        let projectTitle = coordinator.selectedProjectTitle ?? projectPath
+        let viewTitle = coordinator.selectedViewSpec?.title ?? "当前视图"
+        return VStack(alignment: .leading, spacing: 12) {
+            Label("项目“\(projectTitle)”在“\(viewTitle)”下暂无任务", systemImage: "folder")
+                .font(FocalTypography.sectionHeader)
+                .foregroundStyle(FocalColorPalette.primaryText.color)
+            Text("当前目录：`\(projectPath)`。系统仅识别标准目录（inbox/、areas/、archive/）内的 `<slug>--<id>.md` 任务文件，普通 `.md` 笔记不会作为项目展示。")
+                .font(FocalTypography.body)
+                .foregroundStyle(FocalColorPalette.secondaryText.color)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button { coordinator.presentCreateTask(inProject: projectPath) } label: {
+                    Label("在此项目新建任务", systemImage: "plus.circle.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                Button { coordinator.selectProject(path: nil) } label: {
+                    Label("查看全部项目", systemImage: "tray.2")
+                }
+                .buttonStyle(.bordered)
+                if let altSpec = alternateViewPresets.first {
+                    Button { Task { await coordinator.selectView(altSpec) } } label: {
+                        Label("切到“\(altSpec.title)”", systemImage: "arrow.right.circle")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
         }
     }
 

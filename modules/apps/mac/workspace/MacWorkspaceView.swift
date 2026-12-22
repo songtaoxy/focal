@@ -20,6 +20,7 @@ struct MacWorkspaceView: View {
                 } detail: {
                     detailContent
                 }
+                .frame(minWidth: 780, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
             }
         }
         .onChange(of: coordinator.activeSearchQuery) { _, newValue in
@@ -64,14 +65,9 @@ struct MacWorkspaceView: View {
                         Task { await coordinator.searchFTS(query: searchDraft) }
                     }
                 if !searchDraft.isEmpty {
-                    Button {
-                        searchDraft = ""
-                        coordinator.clearSearch()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(FocalColorPalette.tertiaryText.color)
-                    }
-                    .buttonStyle(.plain)
+                    Button { searchDraft = ""; coordinator.clearSearch() } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(FocalColorPalette.tertiaryText.color)
+                    }.buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 10)
@@ -82,7 +78,7 @@ struct MacWorkspaceView: View {
             )
             .padding(.horizontal, 12)
 
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     sidebarSection("概览") {
                         AnalyticsSidebarRow(coordinator: coordinator)
@@ -101,7 +97,9 @@ struct MacWorkspaceView: View {
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .layoutPriority(1)
+            .clipped()
 
             Divider()
 
@@ -110,13 +108,14 @@ struct MacWorkspaceView: View {
                     Label("含 #private", systemImage: coordinator.includePrivate ? "lock.open" : "lock.fill")
                         .font(FocalTypography.caption)
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(.switch).controlSize(.small)
                 Spacer()
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 12).padding(.bottom, 10)
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
     }
 
@@ -132,26 +131,19 @@ struct MacWorkspaceView: View {
 
     private func presetRow(for spec: ViewSpec) -> some View {
         let isSelected = !coordinator.isAnalyticsSelected && coordinator.selectedViewSpec?.id == spec.id
-        return Button {
-            Task { await coordinator.selectView(spec) }
-        } label: {
-            HStack {
-                Text(spec.title)
-                    .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
-                    .foregroundStyle(
-                        isSelected
-                            ? FocalColorPalette.accent.color
-                            : FocalColorPalette.primaryText.color
-                    )
-                Spacer()
-            }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(
-                isSelected ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10) : Color.clear
-            ))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        return Button { Task { await coordinator.selectView(spec) } } label: {
+                HStack {
+                    Text(spec.title)
+                        .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
+                        .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
+                    Spacer()
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(
+                    isSelected ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10) : Color.clear
+                ))
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
     }
 
     private var detailContent: some View {
@@ -180,7 +172,8 @@ struct MacWorkspaceView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
         .navigationTitle(activeTitle)
         .toolbar { toolbarContent }
@@ -190,9 +183,7 @@ struct MacWorkspaceView: View {
     }
 
     private var hasHeaderBanners: Bool {
-        coordinator.pendingCaptureDraft != nil
-            || coordinator.errorBannerMessage != nil
-            || !coordinator.viewLoadIssues.isEmpty
+        coordinator.pendingCaptureDraft != nil || coordinator.errorBannerMessage != nil || !coordinator.viewLoadIssues.isEmpty
     }
 
     @ToolbarContentBuilder
@@ -250,9 +241,11 @@ struct MacWorkspaceView: View {
     private var activeTitle: String {
         if coordinator.isAnalyticsSelected { return "统计概览" }
         if let results = coordinator.searchResults {
-            return "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"
+            let base = "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"
+            return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
         }
-        return coordinator.selectedViewSpec?.title ?? "Focal"
+        let base = coordinator.selectedViewSpec?.title ?? "Focal"
+        return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
     }
 
     private var includePrivateBinding: Binding<Bool> {

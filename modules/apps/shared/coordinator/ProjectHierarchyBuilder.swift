@@ -31,16 +31,17 @@ public struct ProjectHierarchyNode: Identifiable, Sendable, Equatable, Hashable 
 
 /// Builds an arbitrary-depth project tree from Path C `ProjectNode` records and task paths.
 public enum ProjectHierarchyBuilder {
-    /// Normalizes a project or legacy markdown path into a folder path without trailing `.md`.
+    /// Returns true when `raw` points to a Markdown file path instead of a project directory.
+    public static func isMarkdownFilePath(_ raw: String) -> Bool {
+        ProjectNode.normalizePath(raw).lowercased().hasSuffix(".md")
+    }
+
+    /// Normalizes a project directory or markdown file path into its containing folder path.
     public static func normalizeFolderPath(_ raw: String) -> String {
-        var path = ProjectNode.normalizePath(raw)
-        if path.hasSuffix(".md") {
+        let path = ProjectNode.normalizePath(raw)
+        if path.lowercased().hasSuffix(".md") {
             let parts = path.split(separator: "/").map(String.init)
-            if let last = parts.last, TaskTreeKeys.extractAnchorID(fromFileName: last) != nil {
-                path = parts.dropLast().joined(separator: "/")
-            } else {
-                path = String(path.dropLast(3))
-            }
+            return parts.dropLast().joined(separator: "/")
         }
         return path
     }
@@ -70,7 +71,7 @@ public enum ProjectHierarchyBuilder {
         var allPaths = Set<String>()
         var directCounts: [String: Int] = [:]
 
-        for project in projects {
+        for project in projects where !isMarkdownFilePath(project.projectPath) {
             let clean = normalizeFolderPath(project.projectPath)
             guard !clean.isEmpty else { continue }
             metaByPath[clean] = project
