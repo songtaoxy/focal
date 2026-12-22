@@ -160,7 +160,12 @@ struct iOSFocusListView: View {
             }
         }
 
-        let tasks = coordinator.snapshot?.tasks ?? []
+        let allTasks = coordinator.snapshot?.tasks ?? []
+        iOSProjectTreeSection(
+            coordinator: coordinator,
+            nodes: coordinator.projectHierarchy(for: allTasks)
+        )
+        let tasks = coordinator.filteredTasksBySelectedProject(allTasks)
         if tasks.isEmpty {
             SurfaceCard(tier: .tier1, padding: 18) {
                 Text("当前视图暂无任务。")

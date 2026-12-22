@@ -165,4 +165,20 @@ public actor FileBusSyncTransport: SyncTransportPort {
         try AtomicFileWriter.write(content, to: target, fileManager: fileManager)
         _ = try await manifestStore.recordMirrorChecksum(relativePath: validPath, data: content)
     }
+
+    /// Mirrors a packed Path C JSON snapshot (`focal_pathc_snapshot.json`) instead of 10k bare `.md` files.
+    public func mirrorPathCSnapshot(_ snapshot: PathCSyncSnapshot) async throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let payload = try encoder.encode(snapshot)
+        try await mirrorFile(relativePath: PathCSyncSnapshot.defaultFileName, content: payload)
+    }
+
+    /// Reads the latest packed Path C JSON snapshot from `mirror/`, if present.
+    public func loadPathCSnapshot() throws -> PathCSyncSnapshot? {
+        let target = mirrorURL.appendingPathComponent(PathCSyncSnapshot.defaultFileName)
+        guard fileManager.fileExists(atPath: target.path) else { return nil }
+        let data = try Data(contentsOf: target)
+        return try JSONDecoder().decode(PathCSyncSnapshot.self, from: data)
+    }
 }

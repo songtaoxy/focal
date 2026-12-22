@@ -27,6 +27,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var activeTimerAnchor: AnchorID?
     @Published public internal(set) var activeTimerEndsAt: Date?
     @Published public internal(set) var editingTaskAnchor: AnchorID?
+    @Published public internal(set) var selectedProjectPath: String?
     @Published public var isCreateTaskPresented: Bool = false
     var spaceRegistry: SpaceRegistry?
     var notificationScheduler: (any FocalNotificationSchedulerPort)?

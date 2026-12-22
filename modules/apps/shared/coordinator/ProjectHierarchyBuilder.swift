@@ -1,0 +1,131 @@
+import FocalCore
+import Foundation
+
+/// Recursive project folder node used by macOS and iOS hierarchical sidebars.
+public struct ProjectHierarchyNode: Identifiable, Sendable, Equatable, Hashable {
+    public let id: String
+    public let projectPath: String
+    public let slug: String
+    public let title: String
+    public let orderKey: String
+    public let taskCount: Int
+    public let children: [ProjectHierarchyNode]?
+
+    public init(
+        projectPath: String,
+        slug: String,
+        title: String,
+        orderKey: String = "a0",
+        taskCount: Int,
+        children: [ProjectHierarchyNode]?
+    ) {
+        self.id = projectPath
+        self.projectPath = projectPath
+        self.slug = slug
+        self.title = title
+        self.orderKey = orderKey
+        self.taskCount = taskCount
+        self.children = children
+    }
+}
+
+/// Builds an arbitrary-depth project tree from Path C `ProjectNode` records and task paths.
+public enum ProjectHierarchyBuilder {
+    /// Normalizes a project or legacy markdown path into a folder path without trailing `.md`.
+    public static func normalizeFolderPath(_ raw: String) -> String {
+        var path = ProjectNode.normalizePath(raw)
+        if path.hasSuffix(".md") {
+            let parts = path.split(separator: "/").map(String.init)
+            if let last = parts.last, TaskTreeKeys.extractAnchorID(fromFileName: last) != nil {
+                path = parts.dropLast().joined(separator: "/")
+            } else {
+                path = String(path.dropLast(3))
+            }
+        }
+        return path
+    }
+
+    /// Returns true when `task` belongs to `prefix` or any nested descendant directory.
+    public static func isTask(_ task: TaskNode, inProjectPath prefix: String) -> Bool {
+        let normalizedPrefix = normalizeFolderPath(prefix)
+        guard !normalizedPrefix.isEmpty else { return true }
+        let taskPath = normalizeFolderPath(task.projectPath)
+        return taskPath == normalizedPrefix || taskPath.hasPrefix(normalizedPrefix + "/")
+    }
+
+    /// Builds a deterministic recursive tree sorted by `orderKey` then `title`.
+    public static func build(from projects: [ProjectNode], tasks: [TaskNode]) -> [ProjectHierarchyNode] {
+        var metaByPath: [String: ProjectNode] = [:]
+        var allPaths = Set<String>()
+        var directCounts: [String: Int] = [:]
+
+        for project in projects {
+            let clean = normalizeFolderPath(project.projectPath)
+            guard !clean.isEmpty else { continue }
+            metaByPath[clean] = project
+            insertAncestors(of: clean, into: &allPaths)
+        }
+        for task in tasks {
+            let clean = normalizeFolderPath(task.projectPath)
+            guard !clean.isEmpty else { continue }
+            directCounts[clean, default: 0] += 1
+            insertAncestors(of: clean, into: &allPaths)
+        }
+
+        var childrenByParent: [String: [String]] = [:]
+        for path in allPaths {
+            let parent = parentPath(of: path) ?? ""
+            childrenByParent[parent, default: []].append(path)
+        }
+
+        func buildNode(path: String) -> ProjectHierarchyNode {
+            let childPaths = (childrenByParent[path] ?? []).sorted { lhs, rhs in
+                let lo = metaByPath[lhs]?.orderKey ?? "a0"
+                let ro = metaByPath[rhs]?.orderKey ?? "a0"
+                if lo != ro { return lo < ro }
+                let lt = metaByPath[lhs]?.title ?? lastComponent(of: lhs)
+                let rt = metaByPath[rhs]?.title ?? lastComponent(of: rhs)
+                return lt.localizedStandardCompare(rt) == .orderedAscending
+            }
+            let builtChildren = childPaths.map(buildNode(path:))
+            let totalCount = (directCounts[path] ?? 0) + builtChildren.reduce(0) { $0 + $1.taskCount }
+            let meta = metaByPath[path]
+            return ProjectHierarchyNode(
+                projectPath: path,
+                slug: meta?.slug ?? lastComponent(of: path),
+                title: meta?.title ?? lastComponent(of: path),
+                orderKey: meta?.orderKey ?? "a0",
+                taskCount: totalCount,
+                children: builtChildren.isEmpty ? nil : builtChildren
+            )
+        }
+
+        let roots = (childrenByParent[""] ?? []).sorted { lhs, rhs in
+            if lhs == "inbox" { return true }
+            if rhs == "inbox" { return false }
+            let lt = metaByPath[lhs]?.title ?? lastComponent(of: lhs)
+            let rt = metaByPath[rhs]?.title ?? lastComponent(of: rhs)
+            return lt.localizedStandardCompare(rt) == .orderedAscending
+        }
+        return roots.map(buildNode(path:))
+    }
+
+    private static func insertAncestors(of path: String, into set: inout Set<String>) {
+        let parts = path.split(separator: "/").map(String.init)
+        var current = ""
+        for part in parts {
+            current = current.isEmpty ? part : "\(current)/\(part)"
+            set.insert(current)
+        }
+    }
+
+    private static func parentPath(of path: String) -> String? {
+        guard let idx = path.lastIndex(of: "/") else { return nil }
+        return String(path[..<idx])
+    }
+
+    private static func lastComponent(of path: String) -> String {
+        guard let idx = path.lastIndex(of: "/") else { return path }
+        return String(path[path.index(after: idx)...])
+    }
+}
