@@ -3,26 +3,32 @@ import FocalCore
 import FocalDesign
 import SwiftUI
 
-/// Modal creation sheet appending a canonical Markdown task (default `inbox.md`) with Undo support.
+/// Modal creation sheet creating a Path C single-task `<slug>--<id>.md` file with Undo support.
 struct NewTaskSheetView: View {
     @ObservedObject var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
 
     @State private var title: String = ""
-    @State private var targetPath: String = "inbox.md"
-    @State private var availablePaths: [String] = ["inbox.md"]
+    @State private var targetPath: String = "inbox"
+    @State private var availablePaths: [String] = ["inbox"]
+    @State private var selectedParentID: AnchorID? = nil
     @State private var status: TaskStatus = .todo
     @State private var priority: Priority? = nil
     @State private var dueText: String = ""
     @State private var estText: String = ""
     @State private var tagsText: String = ""
+    @State private var bodyMarkdown: String = ""
     @State private var isSubmitting: Bool = false
     @FocusState private var titleFocused: Bool
+
+    private var candidateParents: [TaskNode] {
+        coordinator.snapshot?.tasks ?? []
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("新建任务", systemImage: "plus.circle.fill")
+                Label(selectedParentID == nil ? "新建任务" : "新建子任务", systemImage: "plus.circle.fill")
                     .font(FocalTypography.sectionHeader)
                     .foregroundStyle(FocalColorPalette.primaryText.color)
                 Spacer()
@@ -36,9 +42,16 @@ struct NewTaskSheetView: View {
                     .focused($titleFocused)
                     .onSubmit { submit() }
 
-                Picker("目标文件", selection: $targetPath) {
+                Picker("目标项目目录", selection: $targetPath) {
                     ForEach(availablePaths, id: \.self) { path in
-                        Text(path).tag(path)
+                        Text(path == "inbox" ? "inbox（收件箱）" : path).tag(path)
+                    }
+                }
+
+                Picker("父任务（可选）", selection: $selectedParentID) {
+                    Text("无（顶级任务）").tag(AnchorID?.none)
+                    ForEach(candidateParents) { task in
+                        Text(task.title).tag(AnchorID?.some(task.anchorID))
                     }
                 }
 
@@ -60,10 +73,23 @@ struct NewTaskSheetView: View {
                 TextField("截止日期 (YYYY-MM-DD)", text: $dueText)
                 TextField("预估工时（分钟，可选）", text: $estText)
                 TextField("标签（空格或逗号分隔）", text: $tagsText)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("初始 Markdown 正文（可选）")
+                        .font(FocalTypography.caption)
+                        .foregroundStyle(FocalColorPalette.secondaryText.color)
+                    TextEditor(text: $bodyMarkdown)
+                        .font(.system(.body, design: .monospaced))
+                        .frame(minHeight: 90)
+                }
             }
             .formStyle(.grouped)
 
             HStack {
+                Text("将创建 \(targetPath)/<slug>--<id>.md")
+                    .font(FocalTypography.caption)
+                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                    .lineLimit(1)
                 Spacer()
                 Button("取消") {
                     coordinator.dismissCreateTask()
@@ -71,7 +97,7 @@ struct NewTaskSheetView: View {
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("创建并写回 .md") {
+                Button("创建单任务文件") {
                     submit()
                 }
                 .buttonStyle(.borderedProminent)
@@ -80,13 +106,15 @@ struct NewTaskSheetView: View {
             }
         }
         .padding(18)
-        .frame(width: 440)
+        .frame(width: 480)
         .task {
-            let paths = await coordinator.availableMarkdownPaths()
-            availablePaths = paths.isEmpty ? ["inbox.md"] : paths
-            if !availablePaths.contains(targetPath) {
-                targetPath = availablePaths.first ?? "inbox.md"
-            }
+            let preferred = coordinator.createTaskDefaultProjectPath ?? coordinator.selectedProjectPath ?? "inbox"
+            let projectPaths = coordinator.flattenedProjectPaths()
+            let fetched = await coordinator.availableMarkdownPaths()
+            let merged = Array(Set(projectPaths + fetched + [preferred])).sorted()
+            availablePaths = merged.isEmpty ? ["inbox"] : merged
+            targetPath = availablePaths.contains(preferred) ? preferred : (availablePaths.first ?? "inbox")
+            selectedParentID = coordinator.createTaskDefaultParentAnchorID
             titleFocused = true
         }
     }
@@ -107,7 +135,9 @@ struct NewTaskSheetView: View {
             due: due.isEmpty ? nil : due,
             estimatedMinutes: est,
             tags: tags,
-            relativeFilePath: targetPath
+            projectPath: targetPath,
+            parentAnchorID: selectedParentID,
+            bodyMarkdown: bodyMarkdown
         )
         Task {
             let created = await coordinator.createTask(draft)

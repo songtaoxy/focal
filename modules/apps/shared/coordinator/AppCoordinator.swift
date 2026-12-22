@@ -30,6 +30,11 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var selectedProjectPath: String?
     @Published public internal(set) var cachedProjectHierarchy: [ProjectHierarchyNode] = []
     @Published public var isCreateTaskPresented: Bool = false
+    @Published public var createTaskDefaultProjectPath: String?
+    @Published public var createTaskDefaultParentAnchorID: AnchorID?
+    @Published public var createProjectParentPath: String?
+    @Published public var isCreateProjectPresented: Bool = false
+    @Published public internal(set) var hasLegacyInboxFile: Bool = false
     var spaceRegistry: SpaceRegistry?
     var notificationScheduler: (any FocalNotificationSchedulerPort)?
 
@@ -223,11 +228,7 @@ public final class AppCoordinator: ObservableObject {
             }
             return true
         case let .undo(_, redo):
-            if redo {
-                await self.redo()
-            } else {
-                await self.undo()
-            }
+            if redo { await self.redo() } else { await self.undo() }
             return true
         }
     }
@@ -236,9 +237,8 @@ public final class AppCoordinator: ObservableObject {
         guard let session = activeSession else { return }
         if event.viewPresetsReloaded {
             let specs = await session.currentViewSpecs()
-            let issues = await session.currentViewIssues()
             viewPresets = specs
-            viewLoadIssues = issues
+            viewLoadIssues = await session.currentViewIssues()
             selectedViewSpec = resolvePreferredView(from: specs)
         }
         await refreshActiveView()
@@ -246,18 +246,12 @@ public final class AppCoordinator: ObservableObject {
     }
 
     func refreshUndoState() async {
-        guard let session = activeSession else {
-            undoState = .empty
-            return
-        }
+        guard let session = activeSession else { undoState = .empty; return }
         undoState = await session.undoState()
     }
 
     func resolvePreferredView(from specs: [ViewSpec]) -> ViewSpec? {
-        if let currentID = selectedViewSpec?.id,
-           let match = specs.first(where: { $0.id == currentID }) {
-            return match
-        }
+        if let id = selectedViewSpec?.id, let match = specs.first(where: { $0.id == id }) { return match }
         return specs.first(where: { $0.id == ViewSpec.defaultTodayFocus.id }) ?? specs.first
     }
 

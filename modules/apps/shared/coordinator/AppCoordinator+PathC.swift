@@ -14,7 +14,7 @@ public extension AppCoordinator {
         return tasks.filter { ProjectHierarchyBuilder.isTask($0, inProjectPath: selectedProjectPath) }
     }
 
-    /// Refreshes the cached workspace-wide project hierarchy asynchronously from SQLite (zero main-thread disk scan).
+    /// Refreshes the cached workspace-wide project hierarchy asynchronously from SQLite.
     func refreshProjectHierarchy() async {
         guard let session = activeSession else {
             cachedProjectHierarchy = []
@@ -34,6 +34,54 @@ public extension AppCoordinator {
         return cachedProjectHierarchy
     }
 
+    /// Flattened list of project directory paths (always starting with `inbox`) for pickers and menus.
+    func flattenedProjectPaths() -> [String] {
+        var paths: [String] = ["inbox"]
+        func walk(_ nodes: [ProjectHierarchyNode]) {
+            for node in nodes {
+                let norm = ProjectNode.normalizePath(node.projectPath)
+                if !norm.isEmpty && !paths.contains(norm) {
+                    paths.append(norm)
+                }
+                if let children = node.children { walk(children) }
+            }
+        }
+        walk(cachedProjectHierarchy)
+        return paths
+    }
+
+    /// Opens the modal creation dialog for a top-level or nested Path C project (`_project.md`).
+    func presentCreateProject(parentPath: String?) {
+        guard activeSpace != nil else { return }
+        createProjectParentPath = parentPath.map { ProjectNode.normalizePath($0) }
+        isCreateProjectPresented = true
+    }
+
+    func dismissCreateProject() {
+        isCreateProjectPresented = false
+        createProjectParentPath = nil
+    }
+
+    /// Creates a Path C project or subproject directory (`_project.md`), refreshes tree, and selects it.
+    @discardableResult
+    func createProject(parentPath: String?, slug: String, title: String, icon: String? = nil) async -> ProjectNode? {
+        guard let session = activeSession else { return nil }
+        do {
+            let node = try await session.createPathCProject(
+                parentPath: parentPath,
+                slug: slug,
+                title: title,
+                icon: icon
+            )
+            await refreshAfterMutation()
+            selectedProjectPath = node.projectPath
+            return node
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
     /// Loads the indexed Markdown body for a Path C single-task `.md` file asynchronously from SQLite.
     func loadPathCTaskBody(anchorID: AnchorID) async -> String? {
         guard let session = activeSession else { return nil }
@@ -45,17 +93,26 @@ public extension AppCoordinator {
         }
     }
 
-    /// Losslessly updates the Markdown body of a Path C single-task `.md` file and triggers reindex.
+    /// Losslessly updates the Markdown body of a Path C single-task `.md` file via `SpaceSession`.
     func savePathCTaskBody(anchorID: AnchorID, bodyMarkdown: String) async -> Bool {
-        guard let space = activeSpace else { return false }
-        let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
-        let repo = TaskFileRepository(repoRoot: repoURL)
-        guard let doc = repo.scanRepository().taskFiles.first(where: { $0.anchorID == anchorID }) else {
+        guard let session = activeSession else { return false }
+        do {
+            let ok = try await session.savePathCTaskBody(anchorID: anchorID, bodyMarkdown: bodyMarkdown)
+            if ok { await refreshAfterMutation() }
+            return ok
+        } catch {
+            presentError(error)
             return false
         }
+    }
+
+    /// Moves a Path C task subtree to a target directory (e.g. `areas/work/focal`) with file-level undo.
+    @discardableResult
+    func moveTaskToProject(anchorID: AnchorID, projectPath: String) async -> Bool {
+        guard let session = activeSession else { return false }
         do {
-            _ = try repo.patchTask(relativePath: doc.filePath, patch: TaskFilePatch(newBodyMarkdown: bodyMarkdown))
-            await reindexAll()
+            _ = try await session.moveTaskToProject(anchorID: anchorID, projectPath: projectPath)
+            await refreshAfterMutation()
             return true
         } catch {
             presentError(error)
@@ -63,17 +120,13 @@ public extension AppCoordinator {
         }
     }
 
-    /// Moves a Path C task subtree to a target directory (e.g. `areas/work/focal`) and reindexes.
-    func moveTaskToProject(anchorID: AnchorID, projectPath: String) async -> Bool {
-        guard let space = activeSpace else { return false }
-        let target = ProjectHierarchyBuilder.normalizeFolderPath(projectPath)
-        guard !target.isEmpty else { return false }
-        let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
-        let repo = TaskFileRepository(repoRoot: repoURL)
-        let scan = repo.scanRepository()
+    /// Changes a Path C task's `parent` field (or promotes it to top-level when `newParent == nil`).
+    @discardableResult
+    func reparentTask(anchorID: AnchorID, newParent: AnchorID?) async -> Bool {
+        guard let session = activeSession else { return false }
         do {
-            _ = try repo.moveTaskTree(rootAnchorID: anchorID, toProjectPath: target, allTasks: scan.taskFiles)
-            await reindexAll()
+            _ = try await session.reparentPathCTask(anchorID: anchorID, newParent: newParent)
+            await refreshAfterMutation()
             return true
         } catch {
             presentError(error)

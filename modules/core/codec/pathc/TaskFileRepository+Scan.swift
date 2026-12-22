@@ -52,7 +52,7 @@ extension TaskFileRepository {
         )
     }
 
-    func collectSubtree(rootAnchorID: AnchorID, from allTasks: [TaskFileDocument]) -> [TaskFileDocument] {
+    public func collectSubtree(rootAnchorID: AnchorID, from allTasks: [TaskFileDocument]) -> [TaskFileDocument] {
         let byID = Dictionary(uniqueKeysWithValues: allTasks.map { ($0.anchorID, $0) })
         let childrenMap = Dictionary(grouping: allTasks.filter { $0.parentAnchorID != nil }, by: { $0.parentAnchorID! })
         guard let root = byID[rootAnchorID] else { return [] }

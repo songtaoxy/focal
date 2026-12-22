@@ -70,8 +70,8 @@ struct MacEmptyTasksCard: View {
                 .foregroundStyle(FocalColorPalette.primaryText.color)
             Text(
                 missingViewsOnly
-                    ? "当前目录尚未初始化 views/ 视图配置。你可以新建首个任务（写入 inbox.md），或一键初始化标准视图预设与收件箱。"
-                    : "工作区中尚未录入任何任务。你可以新建首个任务（写入 inbox.md），或幂等初始化缺失的标准视图预设。"
+                    ? "当前目录尚未初始化路径 C 目录结构。你可以新建首个任务（落盘 inbox/<slug>--<id>.md），或一键初始化 inbox/、areas/、archive/ 与 views/ 预设。"
+                    : "工作区中尚未录入任何任务。你可以新建首个任务（落盘 inbox/<slug>--<id>.md），或幂等初始化缺失的标准目录与视图预设。"
             )
             .font(FocalTypography.body)
             .foregroundStyle(FocalColorPalette.secondaryText.color)
@@ -96,6 +96,16 @@ struct MacEmptyTasksCard: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(coordinator.isLoading)
+
+                if coordinator.hasLegacyInboxFile {
+                    Button {
+                        Task { _ = await coordinator.migrateLegacyInboxToPathC() }
+                    } label: {
+                        Label("迁移历史 inbox.md", systemImage: "arrow.triangle.branch")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(coordinator.isLoading)
+                }
 
                 if coordinator.isLoading {
                     ProgressView().controlSize(.small)

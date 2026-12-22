@@ -62,6 +62,16 @@ public actor SpaceSession {
     public let syncTransport: FileBusSyncTransport
     public let watcher: DebouncedFSWatcher
     public let undoController: ByteUndoController
+    public let pathCUndo: PathCFileUndoController
+
+    enum UndoSource: Sendable {
+        case byte
+        case pathC
+    }
+
+    var undoSourceStack: [UndoSource] = []
+    var redoSourceStack: [UndoSource] = []
+    var consumedSpoolFingerprints: Set<String> = []
 
     private var indexedPaths: Set<String> = []
     private var viewSpecs: [ViewSpec]
@@ -95,6 +105,7 @@ public actor SpaceSession {
         self.syncTransport = FileBusSyncTransport(busRootURL: busURL, spaceID: space.id, deviceID: deviceID)
         self.watcher = DebouncedFSWatcher(directoryURL: repoURL, debounceNanoseconds: debounceNanoseconds)
         self.undoController = ByteUndoController(repoRootURL: repoURL, codec: codec)
+        self.pathCUndo = PathCFileUndoController(repoRootURL: repoURL)
     }
 
     /// Opens the space fully off `@MainActor`, creating and indexing the SQLite store in background.
@@ -117,7 +128,6 @@ public actor SpaceSession {
         try await syncTransport.ensureLayout()
         await bindUndoReindexHandler()
         let presetResult = reloadViewPresets()
-        _ = try await reconcilePathCSyncBusIfNeeded()
         let indexedCount = try await reindexAll()
         try await watcher.start { [weak self] changed in
             await self?.handleWatcherChanges(changed)
@@ -156,6 +166,7 @@ public actor SpaceSession {
     /// Incrementally scans and indexes every `.md` document under the space root.
     @discardableResult
     public func reindexAll() async throws -> Int {
+        _ = try await reconcilePathCSyncBusIfNeeded()
         let files = Self.collectMarkdownFiles(under: repoRootURL)
         var presentPaths = Set<String>()
         var updatedCount = 0
@@ -219,26 +230,26 @@ public actor SpaceSession {
         await bindUndoReindexHandler()
         let targetStatus = newStatus ?? Self.nextToggledStatus(from: task.status)
         let patch = TaskLinePatch(anchorID: anchorID, newStatus: targetStatus)
-        return try await undoController.applyAndRecord(
+        let entry = try await undoController.applyAndRecord(
             patches: [patch],
             relativeFilePath: task.projectPath,
             scope: scope,
             label: "Status \(targetStatus.dslToken)"
         )
+        recordUndoSource(.byte)
+        return entry
     }
 
     public func undo(filePath: String? = nil, scope: String? = nil) async throws -> ByteUndoEntry? {
-        await bindUndoReindexHandler()
-        return try await undoController.undo(filePath: filePath, scope: scope)
+        try await performUnifiedUndo(filePath: filePath, scope: scope)
     }
 
     public func redo(filePath: String? = nil, scope: String? = nil) async throws -> ByteUndoEntry? {
-        await bindUndoReindexHandler()
-        return try await undoController.redo(filePath: filePath, scope: scope)
+        try await performUnifiedRedo(filePath: filePath, scope: scope)
     }
 
     public func undoState(filePath: String? = nil, scope: String? = nil) async -> ByteUndoState {
-        await undoController.state(filePath: filePath, scope: scope)
+        await combinedUndoState(filePath: filePath, scope: scope)
     }
 
     /// Executes full-text search through SQLite FTS5 with optional privacy filtering.

@@ -19,12 +19,24 @@ struct MacProjectSidebarSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("项目层级")
-                .font(FocalTypography.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(FocalColorPalette.tertiaryText.color)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 2)
+            HStack(spacing: 4) {
+                Text("项目层级")
+                    .font(FocalTypography.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                Spacer()
+                Button {
+                    coordinator.presentCreateProject(parentPath: nil)
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.system(size: 11))
+                        .foregroundStyle(FocalColorPalette.secondaryText.color)
+                }
+                .buttonStyle(.plain)
+                .help("新建顶级项目")
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 2)
 
             allProjectsRow
 
@@ -117,6 +129,17 @@ struct MacProjectSidebarSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Button {
+                coordinator.presentCreateProject(parentPath: node.projectPath)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                    .frame(width: 14, height: 14)
+            }
+            .buttonStyle(.plain)
+            .help("新建子项目")
         }
         .padding(.leading, 8 + CGFloat(row.depth) * 12)
         .padding(.trailing, 8)
@@ -125,6 +148,14 @@ struct MacProjectSidebarSection: View {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(selectionBackground(isSelected))
         )
+        .contextMenu {
+            Button("新建子项目…") {
+                coordinator.presentCreateProject(parentPath: node.projectPath)
+            }
+            Button("在此项目新建任务…") {
+                coordinator.presentCreateTask(inProject: node.projectPath)
+            }
+        }
     }
 
     private func toggleExpand(_ path: String) {

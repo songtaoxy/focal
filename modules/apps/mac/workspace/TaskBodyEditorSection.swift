@@ -34,18 +34,29 @@ struct TaskBodyEditorSection: View {
                             .buttonStyle(.borderless)
                         }
                     }
-                    TextEditor(text: $bodyDraft)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(minHeight: 140)
-                        .padding(6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .stroke(FocalColorPalette.subtleBorderColor(for: colorScheme), lineWidth: 1)
-                        )
+                    ZStack(alignment: .topLeading) {
+                        if bodyDraft.isEmpty {
+                            Text("在此输入 Markdown 正文…")
+                                .font(.system(.body, design: .monospaced))
+                                .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 14)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $bodyDraft)
+                            .font(.system(.body, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 140)
+                            .padding(6)
+                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(FocalColorPalette.subtleBorderColor(for: colorScheme), lineWidth: 1)
+                    )
                 }
             }
         }

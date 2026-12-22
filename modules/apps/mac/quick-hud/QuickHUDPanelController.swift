@@ -218,6 +218,8 @@ public final class QuickHUDPanelController: ObservableObject {
                     payload: payloadData
                 )
                 try await session.syncTransport.publish(envelope)
+                _ = try await session.reconcilePathCSyncBusIfNeeded()
+                await activeCoordinator.refreshActiveView()
                 activeCoordinator.pendingCaptureDraft = nil
                 activeCoordinator.errorBannerMessage = nil
                 self?.draftModel.text = ""
