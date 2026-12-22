@@ -185,6 +185,7 @@ struct MacWorkspaceView: View {
         .navigationTitle(activeTitle)
         .toolbar { toolbarContent }
         .sheet(isPresented: $coordinator.isCreateTaskPresented) { NewTaskSheetView(coordinator: coordinator) }
+        .sheet(isPresented: $coordinator.isCreateProjectPresented) { NewProjectSheetView(coordinator: coordinator) }
         .macInboxTriageSupport(coordinator: coordinator)
     }
 
@@ -199,7 +200,7 @@ struct MacWorkspaceView: View {
         ToolbarItemGroup(placement: .automatic) {
             Button { coordinator.presentCreateTask() } label: { Label("新建任务", systemImage: "plus") }
                 .keyboardShortcut("n", modifiers: .command)
-                .help("新建任务写入 inbox.md 或指定文件 (⌘N)")
+                .help("新建单任务 .md 文件到 inbox/ 或指定项目目录 (⌘N)")
             Button { Task { await coordinator.undo() } } label: { Label("撤销", systemImage: "arrow.uturn.backward") }
                 .disabled(!coordinator.canUndo)
                 .help(coordinator.undoState.latestUndoLabel ?? "撤销上一字节级编辑")

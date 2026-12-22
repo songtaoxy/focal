@@ -75,9 +75,9 @@ extension AppCoordinator {
         }
     }
 
-    /// Lists available relative markdown paths for target file pickers in creation forms.
+    /// Lists available Path C project directories (always including `inbox`) and any legacy `.md` files.
     public func availableMarkdownPaths() async -> [String] {
-        guard let session = activeSession else { return ["inbox.md"] }
+        guard let session = activeSession else { return ["inbox"] }
         return await session.indexedMarkdownPaths()
     }
 
@@ -100,15 +100,28 @@ extension AppCoordinator {
         editingTaskAnchor = nil
     }
 
-    /// Presents the new task creation form.
-    public func presentCreateTask() {
+    /// Presents the new task creation form, defaulting to the currently selected project or `inbox`.
+    public func presentCreateTask(inProject projectPath: String? = nil, parentAnchorID: AnchorID? = nil) {
         guard activeSpace != nil else { return }
+        createTaskDefaultProjectPath = projectPath ?? selectedProjectPath ?? "inbox"
+        createTaskDefaultParentAnchorID = parentAnchorID
         isCreateTaskPresented = true
+    }
+
+    /// Presents the new subtask creation sheet pre-filled with the parent task and its project directory.
+    public func presentCreateSubtask(parentAnchorID: AnchorID) {
+        let parentProject = taskNode(for: parentAnchorID).map {
+            TaskFrontmatterCodec.inferProjectPath(fromFilePath: $0.projectPath)
+        }
+        let cleanParentProj = parentProject.flatMap { ProjectNode.normalizePath($0).isEmpty ? nil : $0 }
+        presentCreateTask(inProject: cleanParentProj ?? selectedProjectPath ?? "inbox", parentAnchorID: parentAnchorID)
     }
 
     /// Dismisses the new task creation form.
     public func dismissCreateTask() {
         isCreateTaskPresented = false
+        createTaskDefaultProjectPath = nil
+        createTaskDefaultParentAnchorID = nil
     }
 
     /// Returns the currently visible `TaskNode` matching `anchorID`, if any.

@@ -1,7 +1,7 @@
 import Foundation
 import FocalCore
 
-/// Snapshot returned after idempotently initializing a workspace's `views/` presets and `inbox.md`.
+/// Snapshot returned after idempotently initializing Path C directories and `views/` presets.
 public struct SpaceWorkspaceInitResult: Sendable, Equatable {
     public let initialization: WorkspaceInitializationResult
     public let viewSpecs: [ViewSpec]
@@ -25,7 +25,7 @@ public struct SpaceWorkspaceInitResult: Sendable, Equatable {
 }
 
 extension SpaceSession {
-    /// Idempotently creates missing `views/*.json` presets and `inbox.md`, then reloads views and reindexes.
+    /// Idempotently creates Path C directories (`views/`, `inbox/`, `areas/`, `archive/`) and presets, then reloads.
     @discardableResult
     public func initializeWorkspace(
         presets: [ViewSpec] = ViewSpec.builtInDefaults
@@ -40,6 +40,16 @@ extension SpaceSession {
             usedFallbackViews: presetResult.usedFallback,
             indexedFileCount: indexedCount
         )
+    }
+
+    /// Optional non-destructive migration of legacy `inbox.md` tasks into `inbox/<slug>--<id>.md`.
+    @discardableResult
+    public func migrateLegacyInboxToPathC() async throws -> Int {
+        let count = try FocalWorkspaceInitializer.migrateLegacyInbox(at: repoRootURL, codec: codec)
+        if count > 0 {
+            _ = try await syncPathCRepository()
+        }
+        return count
     }
 
     /// Reloads `views/*.json` presets and incrementally reindexes all markdown files.

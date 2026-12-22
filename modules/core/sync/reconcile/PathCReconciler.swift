@@ -39,6 +39,13 @@ public struct PathCSyncSnapshot: Sendable, Codable, Equatable {
     }
 }
 
+private struct QuickCaptureSpoolPayload: Decodable {
+    let type: String
+    let anchorID: String?
+    let text: String
+    let createdAtISO8601: String?
+}
+
 /// Consumes `_inbox_spool/` and `_ops_wal/` HLC deltas and reconciles them onto Path C single-task `.md` files.
 public struct PathCReconciler: Sendable {
     public let repository: TaskFileRepository
@@ -64,7 +71,22 @@ public struct PathCReconciler: Sendable {
         let decoder = JSONDecoder()
         for env in spoolEnvelopes {
             guard !SpoolCodec.requiresIsolation(env) else { skipped += 1; continue }
-            if let op = try? decoder.decode(WalOperation.self, from: env.payload), op.field == .title, let title = op.value {
+            if let quick = try? decoder.decode(QuickCaptureSpoolPayload.self, from: env.payload),
+               quick.type == "quick_capture" {
+                let title = quick.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let anchor = quick.anchorID.flatMap { AnchorID(rawValue: $0) } ?? env.anchorID
+                if title.isEmpty { skipped += 1; continue }
+                if byAnchor[anchor] == nil {
+                    let doc = try repository.createTask(
+                        title: title,
+                        projectPath: "inbox",
+                        anchorID: anchor,
+                        timestamp: quick.createdAtISO8601
+                    )
+                    byAnchor[doc.anchorID] = doc
+                    created.append(doc.filePath)
+                }
+            } else if let op = try? decoder.decode(WalOperation.self, from: env.payload), op.field == .title, let title = op.value {
                 if byAnchor[op.anchorID] == nil {
                     let doc = try repository.createTask(
                         title: title,
@@ -76,12 +98,15 @@ public struct PathCReconciler: Sendable {
                     created.append(doc.filePath)
                 }
             } else if let text = String(data: env.payload, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let doc = try repository.createTask(
-                    title: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                    projectPath: "inbox"
-                )
-                byAnchor[doc.anchorID] = doc
-                created.append(doc.filePath)
+                if byAnchor[env.anchorID] == nil {
+                    let doc = try repository.createTask(
+                        title: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                        projectPath: "inbox",
+                        anchorID: env.anchorID
+                    )
+                    byAnchor[doc.anchorID] = doc
+                    created.append(doc.filePath)
+                }
             } else {
                 skipped += 1
             }

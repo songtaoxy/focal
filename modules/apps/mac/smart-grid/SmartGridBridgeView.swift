@@ -65,6 +65,18 @@ struct SmartGridBridgeView: NSViewRepresentable {
             onNewTask: {
                 coordinator.presentCreateTask()
             },
+            onCreateSubtask: { anchorID in
+                coordinator.presentCreateSubtask(parentAnchorID: anchorID)
+            },
+            onMoveTaskToProject: { anchorID, projectPath in
+                Task { _ = await coordinator.moveTaskToProject(anchorID: anchorID, projectPath: projectPath) }
+            },
+            onPromoteToTopLevel: { anchorID in
+                Task { _ = await coordinator.reparentTask(anchorID: anchorID, newParent: nil) }
+            },
+            availableProjectPaths: {
+                coordinator.flattenedProjectPaths()
+            },
             onPatchTask: { patch in
                 Task { _ = await coordinator.patchTask(patch) }
             },

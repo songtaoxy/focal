@@ -67,7 +67,7 @@ struct FocalWorkspaceOnboardingTests {
         #expect(![ViewSpecLoadIssue]().hasCorruptOrDuplicateIssues)
     }
 
-    @Test("Initialize empty workspace creates standard presets and valid empty inbox")
+    @Test("Initialize empty workspace creates Path C directories and presets without inbox.md")
     func initializeEmptyWorkspaceAndRecover() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -78,21 +78,28 @@ struct FocalWorkspaceOnboardingTests {
 
         let initResult = try FocalWorkspaceInitializer.initialize(at: dir)
         #expect(initResult.createdAnyFile)
-        #expect(initResult.createdInboxFile)
+        #expect(!initResult.createdInboxFile)
+        #expect(!initResult.hasLegacyInboxFile)
+        #expect(initResult.createdDirectories == ["archive", "areas", "inbox", "views"])
         #expect(initResult.skippedViewPresetFiles.isEmpty)
         #expect(initResult.createdViewPresetFiles.count == ViewSpec.builtInDefaults.count)
+
+        let fm = FileManager.default
+        for name in FocalWorkspaceInitializer.pathCDirectories {
+            var isDir: ObjCBool = false
+            let path = dir.appendingPathComponent(name, isDirectory: true).path
+            #expect(fm.fileExists(atPath: path, isDirectory: &isDir))
+            #expect(isDir.boolValue)
+        }
+        #expect(!fm.fileExists(atPath: dir.appendingPathComponent("inbox.md").path))
 
         let after = ViewSpecLoader().loadDirectory(at: viewsURL)
         #expect(!after.usedFallback)
         #expect(after.issues.isEmpty)
         #expect(after.specs.map(\.id) == ViewSpec.builtInDefaults.map(\.id).sorted())
-
-        let inboxData = try Data(contentsOf: dir.appendingPathComponent("inbox.md"))
-        let parsed = try FocalCodec().parseDocument(utf8: inboxData, projectPath: "inbox.md")
-        #expect(parsed.tasks.isEmpty)
     }
 
-    @Test("Initialize workspace is idempotent and never overwrites existing files")
+    @Test("Initialize workspace is idempotent and keeps legacy inbox.md read-only")
     func initializeIsIdempotentWithoutOverwriting() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -123,6 +130,8 @@ struct FocalWorkspaceOnboardingTests {
 
         let first = try FocalWorkspaceInitializer.initialize(at: dir)
         #expect(!first.createdInboxFile)
+        #expect(first.hasLegacyInboxFile)
+        #expect(first.createdDirectories == ["archive", "areas", "inbox"])
         #expect(first.skippedViewPresetFiles == ["today-focus.json"])
         #expect(first.createdViewPresetFiles.count == ViewSpec.builtInDefaults.count - 1)
 
@@ -133,6 +142,8 @@ struct FocalWorkspaceOnboardingTests {
         let second = try FocalWorkspaceInitializer.initialize(at: dir)
         #expect(!second.createdAnyFile)
         #expect(!second.createdInboxFile)
+        #expect(second.hasLegacyInboxFile)
+        #expect(second.createdDirectories.isEmpty)
         #expect(second.createdViewPresetFiles.isEmpty)
         #expect(second.skippedViewPresetFiles.count == ViewSpec.builtInDefaults.count)
 
@@ -143,23 +154,46 @@ struct FocalWorkspaceOnboardingTests {
         #expect(reloaded.issues.first?.fileName == "broken.json")
     }
 
-    @Test("Initialize workspace rejects file collisions on views or inbox.md")
+    @Test("Migrate legacy inbox.md non-destructively and idempotently into inbox/")
+    func migrateLegacyInboxToPathC() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let legacyURL = dir.appendingPathComponent("inbox.md")
+        let legacyData = Data("---\ntitle: Legacy\n---\n- [ ] Legacy alpha !p1 ^ab12cd\n  > Keep note line\n- [x] Legacy beta ^ef34gh\n".utf8)
+        try legacyData.write(to: legacyURL)
+
+        let migrated = try FocalWorkspaceInitializer.migrateLegacyInbox(at: dir)
+        #expect(migrated == 2)
+        #expect(try Data(contentsOf: legacyURL) == legacyData)
+
+        let scan = TaskFileRepository(repoRoot: dir).scanRepository()
+        #expect(scan.taskFiles.count == 2)
+        let alpha = scan.taskFiles.first { $0.anchorID.rawValue == "ab12cd" }
+        #expect(alpha?.projectPath == "inbox")
+        #expect(alpha?.meta.priority == .p1)
+        #expect(alpha?.bodyMarkdown.contains("Keep note line") == true)
+        #expect(scan.taskFiles.first { $0.anchorID.rawValue == "ef34gh" }?.status == .done)
+
+        let rerun = try FocalWorkspaceInitializer.migrateLegacyInbox(at: dir)
+        #expect(rerun == 0)
+        #expect(TaskFileRepository(repoRoot: dir).scanRepository().taskFiles.count == 2)
+    }
+
+    @Test("Initialize workspace rejects file collisions on Path C directories")
     func initializeRejectsPathCollisions() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
 
         try Data("file".utf8).write(to: dir.appendingPathComponent("views"))
-        #expect(throws: WorkspaceInitializationError.self) {
+        #expect(throws: WorkspaceInitializationError.viewsPathNotDirectory(dir.appendingPathComponent("views", isDirectory: true).path)) {
             try FocalWorkspaceInitializer.initialize(at: dir)
         }
 
         let dir2 = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir2) }
-        try FileManager.default.createDirectory(
-            at: dir2.appendingPathComponent("inbox.md", isDirectory: true),
-            withIntermediateDirectories: true
-        )
-        #expect(throws: WorkspaceInitializationError.self) {
+        try Data("file".utf8).write(to: dir2.appendingPathComponent("inbox"))
+        #expect(throws: WorkspaceInitializationError.directoryPathIsFile(dir2.appendingPathComponent("inbox", isDirectory: true).path)) {
             try FocalWorkspaceInitializer.initialize(at: dir2)
         }
     }

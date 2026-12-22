@@ -3,7 +3,7 @@ import FocalCore
 import FocalDesign
 import SwiftUI
 
-/// Right-side inspector editing a selected task's attributes and writing back losslessly to `.md`.
+/// Right-side inspector editing a selected task's Frontmatter, hierarchy, and Markdown body.
 struct TaskEditorInspectorView: View {
     @ObservedObject var coordinator: AppCoordinator
     let anchorID: AnchorID
@@ -16,7 +16,13 @@ struct TaskEditorInspectorView: View {
     @State private var estDraft: String = ""
     @State private var actDraft: String = ""
     @State private var tagsDraft: String = ""
+    @State private var projectDraft: String = "inbox"
+    @State private var parentDraft: AnchorID? = nil
     @State private var confirmRemove: Bool = false
+
+    private var candidateParents: [TaskNode] {
+        (coordinator.snapshot?.tasks ?? []).filter { $0.anchorID != anchorID }
+    }
 
     var body: some View {
         let task = coordinator.taskNode(for: anchorID)
@@ -35,13 +41,13 @@ struct TaskEditorInspectorView: View {
             }
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: 310)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
         .onAppear { syncDrafts(from: task) }
         .onChange(of: anchorID) { _, _ in syncDrafts(from: coordinator.taskNode(for: anchorID)) }
         .onChange(of: task) { _, updated in syncDrafts(from: updated) }
-        .confirmationDialog("确认移除该任务行？可通过 ⌘Z 撤销。", isPresented: $confirmRemove) {
+        .confirmationDialog("确认移除该任务文件？可通过 ⌘Z 撤销。", isPresented: $confirmRemove) {
             Button("移除任务", role: .destructive) {
                 Task { _ = await coordinator.removeTask(anchorID: anchorID) }
             }
@@ -55,7 +61,7 @@ struct TaskEditorInspectorView: View {
                 Text("任务检查器")
                     .font(FocalTypography.sectionHeader)
                     .foregroundStyle(FocalColorPalette.primaryText.color)
-                Text(task.map { "\($0.projectPath):\($0.lineNumber)  \($0.anchorID.markdownToken)" } ?? anchorID.markdownToken)
+                Text(task.map { "\($0.projectPath)  \($0.anchorID.markdownToken)" } ?? anchorID.markdownToken)
                     .font(FocalTypography.caption)
                     .foregroundStyle(FocalColorPalette.tertiaryText.color)
                     .lineLimit(1)
@@ -73,7 +79,8 @@ struct TaskEditorInspectorView: View {
     }
 
     private func editorForm(task: TaskNode) -> some View {
-        ScrollView {
+        let projectOptions = Array(Set(coordinator.flattenedProjectPaths() + [projectDraft])).sorted()
+        return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 labeledField("标题") {
                     TextField("任务标题", text: $titleDraft)
@@ -99,27 +106,52 @@ struct TaskEditorInspectorView: View {
                     }
                     .labelsHidden()
                 }
-                labeledField("截止日期 (YYYY-MM-DD)") {
+                labeledField("所属项目目录（移动子树）") {
                     HStack(spacing: 6) {
-                        TextField("例如 2026-12-31", text: $dueDraft)
-                            .textFieldStyle(.roundedBorder)
-                        if !dueDraft.isEmpty {
-                            Button("清除") { dueDraft = "" }
-                                .font(FocalTypography.caption)
+                        Picker("", selection: $projectDraft) {
+                            ForEach(projectOptions, id: \.self) { path in
+                                Text(path).tag(path)
+                            }
+                        }
+                        .labelsHidden()
+                        let currentProj = currentProjectPath(for: task)
+                        if projectDraft != currentProj {
+                            Button("移动") {
+                                Task { _ = await coordinator.moveTaskToProject(anchorID: anchorID, projectPath: projectDraft) }
+                            }
+                            .font(FocalTypography.caption)
                         }
                     }
                 }
-                HStack(spacing: 8) {
-                    labeledField("预估(分)") {
-                        TextField("est", text: $estDraft).textFieldStyle(.roundedBorder)
-                    }
-                    labeledField("实际(分)") {
-                        TextField("act", text: $actDraft).textFieldStyle(.roundedBorder)
+                labeledField("父任务（层级关系）") {
+                    HStack(spacing: 6) {
+                        Picker("", selection: $parentDraft) {
+                            Text("无（顶级任务）").tag(AnchorID?.none)
+                            ForEach(candidateParents) { item in
+                                Text(item.title).tag(AnchorID?.some(item.anchorID))
+                            }
+                        }
+                        .labelsHidden()
+                        if parentDraft != task.parentAnchorID {
+                            Button("应用") {
+                                Task { _ = await coordinator.reparentTask(anchorID: anchorID, newParent: parentDraft) }
+                            }
+                            .font(FocalTypography.caption)
+                        }
                     }
                 }
+                labeledField("截止日期 (YYYY-MM-DD)") {
+                    HStack(spacing: 6) {
+                        TextField("例如 2026-12-31", text: $dueDraft).textFieldStyle(.roundedBorder)
+                        if !dueDraft.isEmpty { Button("清除") { dueDraft = "" }.font(FocalTypography.caption) }
+                    }
+                }
+                HStack(spacing: 8) {
+                    labeledField("预估(分)") { TextField("est", text: $estDraft).textFieldStyle(.roundedBorder) }
+                    labeledField("实际(分)") { TextField("act", text: $actDraft).textFieldStyle(.roundedBorder) }
+                }
                 labeledField("标签（空格或逗号分隔）") {
-                    TextField("@work @urgent", text: $tagsDraft)
-                        .textFieldStyle(.roundedBorder)
+                    TextField("@work @urgent", text: $tagsDraft).textFieldStyle(.roundedBorder)
                 }
                 TaskBodyEditorSection(coordinator: coordinator, anchorID: anchorID)
             }
@@ -128,19 +160,18 @@ struct TaskEditorInspectorView: View {
 
     private func actionButtons(task: TaskNode) -> some View {
         VStack(spacing: 8) {
-            Button {
-                saveChanges(original: task)
-            } label: {
-                Label("保存并写回 .md", systemImage: "square.and.arrow.down")
-                    .frame(maxWidth: .infinity)
+            Button { saveChanges(original: task) } label: {
+                Label("保存并写回 .md", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut("s", modifiers: .command)
 
+            Button { coordinator.presentCreateSubtask(parentAnchorID: anchorID) } label: {
+                Label("新建子任务", systemImage: "arrow.turn.down.right").frame(maxWidth: .infinity)
+            }
+
             HStack(spacing: 8) {
-                Button {
-                    Task { _ = await coordinator.archiveTask(anchorID: anchorID) }
-                } label: {
+                Button { Task { _ = await coordinator.archiveTask(anchorID: anchorID) } } label: {
                     Label("归档", systemImage: "archivebox").frame(maxWidth: .infinity)
                 }
                 Button(role: .destructive) {
@@ -167,7 +198,6 @@ struct TaskEditorInspectorView: View {
                 .disabled(!coordinator.canRedo)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             }
-            .controlSize(.small)
         }
     }
 
@@ -180,6 +210,12 @@ struct TaskEditorInspectorView: View {
         }
     }
 
+    private func currentProjectPath(for task: TaskNode) -> String {
+        let inferred = TaskFrontmatterCodec.inferProjectPath(fromFilePath: task.projectPath)
+        let norm = ProjectNode.normalizePath(inferred)
+        return norm.isEmpty ? "inbox" : norm
+    }
+
     private func syncDrafts(from task: TaskNode?) {
         guard let task else { return }
         titleDraft = task.title
@@ -189,6 +225,8 @@ struct TaskEditorInspectorView: View {
         estDraft = task.meta.estimatedMinutes.map(String.init) ?? ""
         actDraft = task.meta.actualMinutes.map(String.init) ?? ""
         tagsDraft = task.meta.tags.joined(separator: " ")
+        projectDraft = currentProjectPath(for: task)
+        parentDraft = task.parentAnchorID
     }
 
     private func saveChanges(original task: TaskNode) {
@@ -196,14 +234,9 @@ struct TaskEditorInspectorView: View {
         let trimmedDue = dueDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let estVal = Int(estDraft.trimmingCharacters(in: .whitespacesAndNewlines))
         let actVal = Int(actDraft.trimmingCharacters(in: .whitespacesAndNewlines))
-        let parsedTags = tagsDraft
-            .split { $0 == " " || $0 == "," || $0 == "，" }
-            .map { raw -> String in
-                let s = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-                return (s.hasPrefix("@") || s.hasPrefix("#")) ? s : "@\(s)"
-            }
+        let parsedTags = tagsDraft.split { $0 == " " || $0 == "," || $0 == "，" }.map(String.init)
         let patch = TaskLinePatch(
-            anchorID: task.anchorID,
+            anchorID: anchorID,
             newStatus: statusDraft != task.status ? statusDraft : nil,
             newTitle: (!trimmedTitle.isEmpty && trimmedTitle != task.title) ? trimmedTitle : nil,
             newPriority: priorityDraft != task.meta.priority ? priorityDraft : nil,

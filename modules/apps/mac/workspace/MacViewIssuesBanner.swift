@@ -31,7 +31,7 @@ struct MacViewIssuesBanner: View {
             )
         }
         .buttonStyle(.plain)
-        .help(isMissingOnly ? "点击初始化标准 views/ 预设与 inbox.md" : "点击查看视图配置异常明细")
+        .help(isMissingOnly ? "点击初始化标准路径 C 目录（inbox/、areas/、archive/、views/）" : "点击查看视图配置异常明细")
         .popover(isPresented: $isPopoverPresented, arrowEdge: .bottom) {
             popoverContent(issues: issues, isMissingOnly: isMissingOnly)
         }
@@ -65,7 +65,7 @@ struct MacViewIssuesBanner: View {
             }
             .frame(maxHeight: 220)
 
-            Text("「初始化工作区」会幂等创建缺失的标准 views/*.json 预设与 inbox.md，不会覆盖已有文件。")
+            Text("「初始化工作区」会幂等创建缺失的 inbox/、areas/、archive/ 目录与标准 views/*.json 预设，不会覆盖已有文件，并保留历史 inbox.md 只读兼容。")
                 .font(FocalTypography.caption)
                 .foregroundStyle(FocalColorPalette.tertiaryText.color)
                 .fixedSize(horizontal: false, vertical: true)
