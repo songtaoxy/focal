@@ -49,12 +49,15 @@ struct TaskBodyEditorSection: View {
                 }
             }
         }
-        .onAppear { reload() }
-        .onChange(of: anchorID) { _, _ in reload() }
+        .task(id: anchorID) {
+            await reload(for: anchorID)
+        }
     }
 
-    private func reload() {
-        if let loaded = coordinator.loadPathCTaskBody(anchorID: anchorID) {
+    private func reload(for targetAnchor: AnchorID) async {
+        let loaded = await coordinator.loadPathCTaskBody(anchorID: targetAnchor)
+        guard !Task.isCancelled, targetAnchor == anchorID else { return }
+        if let loaded {
             isPathCTask = true
             originalBody = loaded
             bodyDraft = loaded

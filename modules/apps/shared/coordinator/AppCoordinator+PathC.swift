@@ -14,27 +14,35 @@ public extension AppCoordinator {
         return tasks.filter { ProjectHierarchyBuilder.isTask($0, inProjectPath: selectedProjectPath) }
     }
 
-    /// Builds a recursive project hierarchy combining Path C `_project.md` nodes and indexed tasks.
-    func projectHierarchy(for tasks: [TaskNode]) -> [ProjectHierarchyNode] {
-        let projects: [ProjectNode]
-        if let space = activeSpace {
-            let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
-            projects = TaskFileRepository(repoRoot: repoURL).scanRepository().projects
-        } else {
-            projects = []
+    /// Refreshes the cached workspace-wide project hierarchy asynchronously from SQLite (zero main-thread disk scan).
+    func refreshProjectHierarchy() async {
+        guard let session = activeSession else {
+            cachedProjectHierarchy = []
+            return
         }
-        return ProjectHierarchyBuilder.build(from: projects, tasks: tasks)
+        do {
+            let data = try await session.fetchProjectHierarchyData(includePrivate: includePrivate)
+            cachedProjectHierarchy = ProjectHierarchyBuilder.build(from: data.projects, taskCounts: data.taskCounts)
+        } catch {
+            presentError(error)
+        }
     }
 
-    /// Loads the raw Markdown body for a Path C single-task `.md` file; returns `nil` for legacy inline tasks.
-    func loadPathCTaskBody(anchorID: AnchorID) -> String? {
-        guard let space = activeSpace else { return nil }
-        let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
-        let repo = TaskFileRepository(repoRoot: repoURL)
-        guard let doc = repo.scanRepository().taskFiles.first(where: { $0.anchorID == anchorID }) else {
+    /// Returns the asynchronously cached workspace-wide project hierarchy without scanning disk on `@MainActor`.
+    func projectHierarchy(for tasks: [TaskNode]) -> [ProjectHierarchyNode] {
+        _ = tasks
+        return cachedProjectHierarchy
+    }
+
+    /// Loads the indexed Markdown body for a Path C single-task `.md` file asynchronously from SQLite.
+    func loadPathCTaskBody(anchorID: AnchorID) async -> String? {
+        guard let session = activeSession else { return nil }
+        do {
+            return try await session.fetchPathCTaskBody(anchorID: anchorID)
+        } catch {
+            presentError(error)
             return nil
         }
-        return doc.bodyMarkdown
     }
 
     /// Losslessly updates the Markdown body of a Path C single-task `.md` file and triggers reindex.

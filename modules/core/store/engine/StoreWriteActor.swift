@@ -48,6 +48,14 @@ actor StoreWriteActor {
         try pathCIndexer.fetchTaskFilePath(anchorID: anchorID)
     }
 
+    func fetchProjectsWithCounts(includePrivate: Bool) throws -> (projects: [ProjectNode], taskCounts: [String: Int]) {
+        try PathCStoreIndexer.fetchProjectsWithCounts(stmtCache: stmtCache, includePrivate: includePrivate)
+    }
+
+    func fetchTaskBodyMarkdown(anchorID: AnchorID) throws -> String? {
+        try PathCStoreIndexer.fetchTaskBodyMarkdown(stmtCache: stmtCache, anchorID: anchorID)
+    }
+
     func queryGrid(
         filter: TaskFilter,
         groupBy: TaskGroupKey,
@@ -139,6 +147,14 @@ actor StoreReadActor {
         try aggregator.fetchTask(anchorID: anchorID)
     }
 
+    func fetchProjectsWithCounts(includePrivate: Bool) throws -> (projects: [ProjectNode], taskCounts: [String: Int]) {
+        try PathCStoreIndexer.fetchProjectsWithCounts(stmtCache: stmtCache, includePrivate: includePrivate)
+    }
+
+    func fetchTaskBodyMarkdown(anchorID: AnchorID) throws -> String? {
+        try PathCStoreIndexer.fetchTaskBodyMarkdown(stmtCache: stmtCache, anchorID: anchorID)
+    }
+
     func close() {
         stmtCache.clearAll()
         connection.close()
@@ -191,6 +207,24 @@ public final class FocalTaskStore: TaskStorePort, Sendable {
     /// Returns the Path C relative `.md` file path for a task, or `nil` for legacy inline tasks.
     public func fetchTaskFilePath(anchorID: AnchorID) async throws -> String? {
         try await writer.fetchTaskFilePath(anchorID: anchorID)
+    }
+
+    /// Queries all indexed projects and non-archived per-project task counts from SQLite.
+    public func fetchProjectsWithCounts(
+        includePrivate: Bool = true
+    ) async throws -> (projects: [ProjectNode], taskCounts: [String: Int]) {
+        if let reader {
+            return try await reader.fetchProjectsWithCounts(includePrivate: includePrivate)
+        }
+        return try await writer.fetchProjectsWithCounts(includePrivate: includePrivate)
+    }
+
+    /// Reads the indexed Markdown body for a Path C single-task `.md` file, or `nil` for legacy inline tasks.
+    public func fetchTaskBodyMarkdown(anchorID: AnchorID) async throws -> String? {
+        if let reader {
+            return try await reader.fetchTaskBodyMarkdown(anchorID: anchorID)
+        }
+        return try await writer.fetchTaskBodyMarkdown(anchorID: anchorID)
     }
 
     public func queryGrid(

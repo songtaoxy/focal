@@ -25,6 +25,18 @@ extension SpaceSession {
         return try await store.syncPathCRepository(scan)
     }
 
+    /// Queries all indexed projects and non-archived task counts from SQLite without touching disk.
+    public func fetchProjectHierarchyData(
+        includePrivate: Bool = true
+    ) async throws -> (projects: [ProjectNode], taskCounts: [String: Int]) {
+        try await store.fetchProjectsWithCounts(includePrivate: includePrivate)
+    }
+
+    /// Reads the Markdown body for a Path C single-task file from SQLite without scanning the repository.
+    public func fetchPathCTaskBody(anchorID: AnchorID) async throws -> String? {
+        try await store.fetchTaskBodyMarkdown(anchorID: anchorID)
+    }
+
     /// Drains pending `_inbox_spool/` and `_ops_wal/` entries through `PathCReconciler` and refreshes SQLite.
     @discardableResult
     public func reconcilePathCSyncBusIfNeeded() async throws -> PathCReconcileReport? {

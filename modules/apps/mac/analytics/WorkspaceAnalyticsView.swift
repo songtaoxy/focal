@@ -27,14 +27,19 @@ struct AnalyticsSidebarRow: View {
                         .foregroundStyle(FocalColorPalette.statusBlocked.color)
                 }
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10)
+                            : Color.clear
+                    )
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(
-            isSelected
-                ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10)
-                : Color.clear
-        )
     }
 }
 
