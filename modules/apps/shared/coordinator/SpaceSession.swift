@@ -117,6 +117,7 @@ public actor SpaceSession {
         try await syncTransport.ensureLayout()
         await bindUndoReindexHandler()
         let presetResult = reloadViewPresets()
+        _ = try await reconcilePathCSyncBusIfNeeded()
         let indexedCount = try await reindexAll()
         try await watcher.start { [weak self] changed in
             await self?.handleWatcherChanges(changed)
@@ -159,6 +160,7 @@ public actor SpaceSession {
         var presentPaths = Set<String>()
         var updatedCount = 0
         for file in files {
+            if Self.isPathCManagedMarkdown(file.relativePath) { continue }
             presentPaths.insert(file.relativePath)
             if try await reindexFile(relativePath: file.relativePath, fileURL: file.url) {
                 updatedCount += 1
@@ -168,6 +170,7 @@ public actor SpaceSession {
             try await store.deleteDocument(projectPath: stalePath)
         }
         indexedPaths = presentPaths
+        updatedCount += try await syncPathCRepository()
         return updatedCount
     }
 
@@ -204,6 +207,14 @@ public actor SpaceSession {
     ) async throws -> ByteUndoEntry {
         guard let task = try await store.fetchTask(anchorID: anchorID) else {
             throw SpaceSessionError.taskNotFound(anchorID)
+        }
+        if let entry = try await togglePathCTaskStatusIfNeeded(
+            anchorID: anchorID,
+            previousStatus: task.status,
+            newStatus: newStatus,
+            scope: scope
+        ) {
+            return entry
         }
         await bindUndoReindexHandler()
         let targetStatus = newStatus ?? Self.nextToggledStatus(from: task.status)
@@ -252,6 +263,9 @@ public actor SpaceSession {
         content: Data? = nil,
         fileMtime: Double? = nil
     ) async throws -> Bool {
+        if Self.isPathCManagedMarkdown(relativePath) {
+            return try await syncPathCRepository() > 0
+        }
         let data = try content ?? Data(contentsOf: fileURL)
         let mtime = fileMtime ?? Self.fileModificationTime(at: fileURL)
         let hash = Self.contentHashHex(for: data)
@@ -265,6 +279,7 @@ public actor SpaceSession {
         var updatedCount = 0
         var deletedCount = 0
         var viewsChanged = false
+        var pathCChanged = false
         for rawPath in changedRelativePaths {
             let normalized = rawPath.replacingOccurrences(of: "\\", with: "/")
             if normalized.hasPrefix("views/") && normalized.lowercased().hasSuffix(".json") {
@@ -272,6 +287,10 @@ public actor SpaceSession {
                 continue
             }
             guard normalized.lowercased().hasSuffix(".md"), !Self.isHiddenPath(normalized) else {
+                continue
+            }
+            if Self.isPathCManagedMarkdown(normalized) {
+                pathCChanged = true
                 continue
             }
             let fileURL = repoRootURL.appendingPathComponent(normalized)
@@ -283,6 +302,9 @@ public actor SpaceSession {
                 try? await store.deleteDocument(projectPath: normalized)
                 deletedCount += 1
             }
+        }
+        if pathCChanged {
+            updatedCount += (try? await syncPathCRepository()) ?? 0
         }
         if viewsChanged { _ = reloadViewPresets() }
         if updatedCount > 0 || deletedCount > 0 || viewsChanged, let onExternalChange {

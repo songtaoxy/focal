@@ -6,6 +6,7 @@ actor StoreWriteActor {
     private let connection: SQLiteConnection
     private let stmtCache: PreparedStmtCache
     private let indexer: IncrementalIndexer
+    private let pathCIndexer: PathCStoreIndexer
     private let aggregator: SmartGridAggregator
     private(set) var writeGeneration: UInt64 = 0
 
@@ -16,6 +17,7 @@ actor StoreWriteActor {
         let cache = PreparedStmtCache(connection: conn)
         self.stmtCache = cache
         self.indexer = IncrementalIndexer(connection: conn, stmtCache: cache)
+        self.pathCIndexer = PathCStoreIndexer(connection: conn, stmtCache: cache)
         self.aggregator = SmartGridAggregator(connection: conn, stmtCache: cache)
     }
 
@@ -34,6 +36,16 @@ actor StoreWriteActor {
     func deleteDocument(projectPath: String) throws {
         try indexer.deleteDocument(projectPath: projectPath)
         writeGeneration &+= 1
+    }
+
+    func syncPathCRepository(_ scan: PathCRepositoryScan) throws -> Int {
+        let changed = try pathCIndexer.syncRepository(scan)
+        if changed > 0 { writeGeneration &+= 1 }
+        return changed
+    }
+
+    func fetchTaskFilePath(anchorID: AnchorID) throws -> String? {
+        try pathCIndexer.fetchTaskFilePath(anchorID: anchorID)
     }
 
     func queryGrid(
@@ -168,6 +180,17 @@ public final class FocalTaskStore: TaskStorePort, Sendable {
 
     public func deleteDocument(projectPath: String) async throws {
         try await writer.deleteDocument(projectPath: projectPath)
+    }
+
+    /// Synchronizes a scanned Path C repository (`inbox/`, `areas/`, `archive/YYYY-MM/`) into SQLite.
+    @discardableResult
+    public func syncPathCRepository(_ scan: PathCRepositoryScan) async throws -> Int {
+        try await writer.syncPathCRepository(scan)
+    }
+
+    /// Returns the Path C relative `.md` file path for a task, or `nil` for legacy inline tasks.
+    public func fetchTaskFilePath(anchorID: AnchorID) async throws -> String? {
+        try await writer.fetchTaskFilePath(anchorID: anchorID)
     }
 
     public func queryGrid(

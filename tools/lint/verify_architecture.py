@@ -24,6 +24,7 @@ ALLOWED_ROOT_ENTRIES: Set[str] = {
 GOVERNED_DOMAINS: Tuple[str, ...] = ("ais", "modules", "tools", "ops")
 IGNORED_DIRS: Set[str] = {
     ".git",
+    ".worktrees",
     ".build",
     ".swiftpm",
     ".generated",
@@ -102,7 +103,7 @@ def strip_swift_comments(text: str) -> str:
 
 
 def check_root_cleanliness(violations: List[str]) -> None:
-    entries = {p.name for p in REPO_ROOT.iterdir() if p.name != ".DS_Store"}
+    entries = {p.name for p in REPO_ROOT.iterdir() if p.name not in {".DS_Store", ".worktrees"}}
     unexpected = sorted(entries - ALLOWED_ROOT_ENTRIES)
     for item in unexpected:
         violations.append(f"[ROOT] Disallowed top-level entry: {item}")
