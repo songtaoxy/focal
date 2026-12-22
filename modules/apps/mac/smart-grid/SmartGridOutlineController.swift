@@ -31,8 +31,10 @@ final class SmartGridRowView: NSTableRowView {
         if isDeepLinkHighlighted {
             let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6)
             SmartGridPalette.nsColor(FocalColorPalette.accent, alphaScale: 0.14).setFill()
-            path.fill()
+            path.fill(); return
         }
+        SmartGridPalette.nsColor(FocalColorPalette.tier0Surface).setFill()
+        dirtyRect.fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
@@ -46,16 +48,17 @@ final class SmartGridRowView: NSTableRowView {
 /// Owns the virtualized `NSOutlineView`, scroll view, dynamic columns, and rollup footer.
 @MainActor
 final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
-    let containerView = NSView(frame: .zero)
-    private let scrollView = NSScrollView(frame: .zero)
-    let outlineView = SmartGridOutlineView(frame: .zero)
+    let containerView = SmartGridContainerView(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 446))
+    let outlineView = SmartGridOutlineView(frame: NSRect(x: 0, y: 0, width: 800, height: 446))
     private let footerView = SmartGridRollupFooter(frame: .zero)
     private let columnRegistry = SmartGridColumnRegistry()
-    private let dataSource = SmartGridDataSource()
+    let dataSource = SmartGridDataSource()
     private let keyHandler = SmartGridKeyHandler()
 
     private var footerHeightConstraint: NSLayoutConstraint?
-    private var collapsedGroupIDs: Set<String> = []
+    var collapsedGroupIDs: Set<String> = []
+    var collapsedTaskAnchors: Set<AnchorID> = []
     private var isApplyingSnapshot = false
     private var highlightedAnchor: AnchorID?
     private var lastScrolledHighlight: AnchorID?
@@ -107,11 +110,8 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
 
         if diff.structureChanged || columnsChanged {
             outlineView.reloadData()
-            if dataSource.isGrouped {
-                for group in dataSource.groups where !collapsedGroupIDs.contains(group.id) {
-                    outlineView.expandItem(group)
-                }
-            }
+            expandVisibleTree()
+            syncOutlineViewport()
             restoreSelection(anchorID: selectedAnchor)
         } else {
             for groupID in diff.dirtyGroupIDs {
@@ -174,11 +174,8 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
     }
 
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
-        let rowView = SmartGridRowView()
-        rowView.isGroupRow = item is SmartGridGroupItem
-        if let taskItem = item as? SmartGridTaskItem {
-            rowView.isDeepLinkHighlighted = (taskItem.anchorID == highlightedAnchor)
-        }
+        let rowView = SmartGridRowView(); rowView.isGroupRow = item is SmartGridGroupItem
+        if let taskItem = item as? SmartGridTaskItem { rowView.isDeepLinkHighlighted = (taskItem.anchorID == highlightedAnchor) }
         return rowView
     }
 
@@ -191,17 +188,11 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
     }
 
     func outlineViewItemDidExpand(_ notification: Notification) {
-        guard !isApplyingSnapshot, let group = notification.userInfo?["NSObject"] as? SmartGridGroupItem else {
-            return
-        }
-        collapsedGroupIDs.remove(group.id)
+        if !isApplyingSnapshot { recordExpansionChange(notification, expanded: true) }
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
-        guard !isApplyingSnapshot, let group = notification.userInfo?["NSObject"] as? SmartGridGroupItem else {
-            return
-        }
-        collapsedGroupIDs.insert(group.id)
+        if !isApplyingSnapshot { recordExpansionChange(notification, expanded: false) }
     }
 
     func outlineViewColumnDidResize(_ notification: Notification) {
@@ -229,20 +220,26 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
         outlineView.floatsGroupRows = false
         outlineView.indentationPerLevel = 14
         outlineView.focusRingType = .none
+        outlineView.usesAlternatingRowBackgroundColors = false
+        outlineView.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 800, height: 26))
         outlineView.wantsLayer = true
         outlineView.backgroundColor = SmartGridPalette.nsColor(FocalColorPalette.tier0Surface)
 
         scrollView.documentView = outlineView
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
         scrollView.backgroundColor = SmartGridPalette.nsColor(FocalColorPalette.tier0Surface)
+        scrollView.contentView.drawsBackground = true
+        scrollView.contentView.backgroundColor = SmartGridPalette.nsColor(FocalColorPalette.tier0Surface)
         scrollView.wantsLayer = true
     }
 
     private func configureLayout() {
         containerView.wantsLayer = true
+        containerView.onLayout = { [weak self] in self?.syncOutlineViewport() }
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         footerView.translatesAutoresizingMaskIntoConstraints = false
         containerView.addSubview(scrollView)

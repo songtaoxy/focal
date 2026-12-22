@@ -28,6 +28,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var activeTimerEndsAt: Date?
     @Published public internal(set) var editingTaskAnchor: AnchorID?
     @Published public internal(set) var selectedProjectPath: String?
+    @Published public internal(set) var cachedProjectHierarchy: [ProjectHierarchyNode] = []
     @Published public var isCreateTaskPresented: Bool = false
     var spaceRegistry: SpaceRegistry?
     var notificationScheduler: (any FocalNotificationSchedulerPort)?
@@ -80,7 +81,7 @@ public final class AppCoordinator: ObservableObject {
     public func closeActiveSpace() async {
         if let session = activeSession { await session.close() }
         activeSession = nil; activeSpace = nil; snapshot = nil
-        analyticsReport = nil; isAnalyticsSelected = false
+        analyticsReport = nil; isAnalyticsSelected = false; cachedProjectHierarchy = []; selectedProjectPath = nil
         searchResults = nil; activeSearchQuery = ""
         undoState = .empty; highlightedTaskAnchor = nil
     }
@@ -100,12 +101,13 @@ public final class AppCoordinator: ObservableObject {
 
     public func refreshActiveView() async {
         guard let session = activeSession else {
-            snapshot = nil; analyticsReport = nil; return
+            snapshot = nil; analyticsReport = nil; cachedProjectHierarchy = []; return
         }
         if let spec = selectedViewSpec {
             do { snapshot = try await session.applyView(spec, includePrivate: includePrivate).grid }
             catch { presentError(error) }
         } else { snapshot = nil }
+        await refreshProjectHierarchy()
         await refreshAnalytics()
     }
 

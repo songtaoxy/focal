@@ -82,21 +82,26 @@ struct MacWorkspaceView: View {
             )
             .padding(.horizontal, 12)
 
-            List {
-                Section("概览") {
-                    AnalyticsSidebarRow(coordinator: coordinator)
-                }
-                Section("视图预设") {
-                    ForEach(coordinator.viewPresets, id: \.id) { spec in
-                        presetRow(for: spec)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    sidebarSection("概览") {
+                        AnalyticsSidebarRow(coordinator: coordinator)
                     }
+                    sidebarSection("视图预设") {
+                        ForEach(coordinator.viewPresets, id: \.id) { spec in
+                            presetRow(for: spec)
+                        }
+                    }
+                    MacProjectSidebarSection(
+                        coordinator: coordinator,
+                        nodes: coordinator.cachedProjectHierarchy
+                    )
                 }
-                MacProjectSidebarSection(
-                    coordinator: coordinator,
-                    nodes: coordinator.projectHierarchy(for: coordinator.snapshot?.tasks ?? [])
-                )
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .listStyle(.sidebar)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             Divider()
 
@@ -115,6 +120,16 @@ struct MacWorkspaceView: View {
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
     }
 
+    private func sidebarSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(FocalTypography.caption).fontWeight(.semibold)
+                .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                .padding(.horizontal, 8).padding(.bottom, 2)
+            content()
+        }
+    }
+
     private func presetRow(for spec: ViewSpec) -> some View {
         let isSelected = !coordinator.isAnalyticsSelected && coordinator.selectedViewSpec?.id == spec.id
         return Button {
@@ -130,14 +145,13 @@ struct MacWorkspaceView: View {
                     )
                 Spacer()
             }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(
+                isSelected ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10) : Color.clear
+            ))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(
-            isSelected
-                ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10)
-                : Color.clear
-        )
     }
 
     private var detailContent: some View {
@@ -166,6 +180,7 @@ struct MacWorkspaceView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
         .navigationTitle(activeTitle)
         .toolbar { toolbarContent }

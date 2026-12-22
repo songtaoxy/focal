@@ -3,19 +3,51 @@ import FocalCore
 import FocalDesign
 import SwiftUI
 
-/// Recursive project hierarchy section backed by `OutlineGroup` for arbitrary-depth folders.
+private struct FlatProjectRow: Identifiable {
+    let node: ProjectHierarchyNode
+    let depth: Int
+    var id: String { node.id }
+}
+
+/// Safe flattened recursive project hierarchy section avoiding macOS 15 `List` + `OutlineGroup` collapse bugs.
 struct MacProjectSidebarSection: View {
     @ObservedObject var coordinator: AppCoordinator
     let nodes: [ProjectHierarchyNode]
     @Environment(\.colorScheme) private var colorScheme
+    @State private var expandedPaths: Set<String> = []
+    @State private var seenRootPaths: Set<String> = []
 
     var body: some View {
-        Section("项目层级") {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("项目层级")
+                .font(FocalTypography.caption)
+                .fontWeight(.semibold)
+                .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+
             allProjectsRow
-            OutlineGroup(nodes, children: \.children) { node in
-                projectRow(for: node)
+
+            ForEach(flattenedRows) { row in
+                projectRow(for: row)
             }
         }
+        .onAppear { expandNewRoots(in: nodes) }
+        .onChange(of: nodes) { _, next in expandNewRoots(in: next) }
+    }
+
+    private var flattenedRows: [FlatProjectRow] {
+        var rows: [FlatProjectRow] = []
+        func append(_ list: [ProjectHierarchyNode], depth: Int) {
+            for node in list {
+                rows.append(FlatProjectRow(node: node, depth: depth))
+                if let children = node.children, !children.isEmpty, expandedPaths.contains(node.projectPath) {
+                    append(children, depth: depth + 1)
+                }
+            }
+        }
+        append(nodes, depth: 0)
+        return rows
     }
 
     private var allProjectsRow: some View {
@@ -24,42 +56,92 @@ struct MacProjectSidebarSection: View {
             coordinator.selectProject(path: nil)
         } label: {
             HStack(spacing: 6) {
+                Color.clear.frame(width: 14, height: 14)
                 Image(systemName: "tray.2")
                     .font(.system(size: 11))
                     .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
                 Text("全部项目")
                     .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
                     .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
-                Spacer()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .listRowBackground(selectionBackground(isSelected))
-    }
-
-    private func projectRow(for node: ProjectHierarchyNode) -> some View {
-        let isSelected = coordinator.selectedProjectPath == node.projectPath
-        return Button {
-            coordinator.selectProject(path: node.projectPath)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: node.children == nil ? "doc.text" : "folder")
-                    .font(.system(size: 11))
-                    .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.tertiaryText.color)
-                Text(node.title)
-                    .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
-                    .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
                     .lineLimit(1)
                 Spacer()
-                Text("\(node.taskCount)")
-                    .font(FocalTypography.caption)
-                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selectionBackground(isSelected))
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(selectionBackground(isSelected))
+    }
+
+    private func projectRow(for row: FlatProjectRow) -> some View {
+        let node = row.node
+        let isSelected = coordinator.selectedProjectPath == node.projectPath
+        let hasChildren = !(node.children?.isEmpty ?? true)
+        let isExpanded = expandedPaths.contains(node.projectPath)
+        return HStack(spacing: 4) {
+            if hasChildren {
+                Button {
+                    toggleExpand(node.projectPath)
+                } label: {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                        .frame(width: 14, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Color.clear.frame(width: 14, height: 16)
+            }
+
+            Button {
+                coordinator.selectProject(path: node.projectPath)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: hasChildren ? "folder" : "doc.text")
+                        .font(.system(size: 11))
+                        .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.tertiaryText.color)
+                    Text(node.title)
+                        .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
+                        .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
+                        .lineLimit(1)
+                    Spacer()
+                    Text("\(node.taskCount)")
+                        .font(FocalTypography.caption)
+                        .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 8 + CGFloat(row.depth) * 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(selectionBackground(isSelected))
+        )
+    }
+
+    private func toggleExpand(_ path: String) {
+        if expandedPaths.contains(path) {
+            expandedPaths.remove(path)
+        } else {
+            expandedPaths.insert(path)
+        }
+    }
+
+    private func expandNewRoots(in list: [ProjectHierarchyNode]) {
+        for root in list where !seenRootPaths.contains(root.projectPath) {
+            seenRootPaths.insert(root.projectPath)
+            if !(root.children?.isEmpty ?? true) {
+                expandedPaths.insert(root.projectPath)
+            }
+        }
     }
 
     private func selectionBackground(_ isSelected: Bool) -> Color {

@@ -1,6 +1,38 @@
 #if os(macOS)
 import AppKit
 import FocalCore
+import FocalDesign
+
+/// Container view notifying `SmartGridOutlineController` when AppKit finishes sizing the SwiftUI bridge.
+@MainActor
+final class SmartGridContainerView: NSView {
+    var onLayout: (() -> Void)?
+    private var lastReportedSize: NSSize = .zero
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        updateBackground()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("Unsupported") }
+
+    override func layout() {
+        super.layout()
+        guard bounds.width > 0, bounds.height > 0, bounds.size != lastReportedSize else { return }
+        lastReportedSize = bounds.size
+        onLayout?()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBackground()
+    }
+
+    private func updateBackground() {
+        layer?.backgroundColor = SmartGridPalette.cgColor(FocalColorPalette.tier0Surface, for: effectiveAppearance)
+    }
+}
 
 /// Grouped editing callbacks keeping `SmartGridOutlineController` compact.
 struct SmartGridEditingActions {
@@ -46,6 +78,43 @@ extension SmartGridOutlineController: NSMenuDelegate {
         let menu = NSMenu(title: "任务操作")
         menu.delegate = self
         outlineView.menu = menu
+    }
+
+    func expandVisibleTree() {
+        if dataSource.isGrouped {
+            for group in dataSource.groups where !collapsedGroupIDs.contains(group.id) {
+                outlineView.expandItem(group)
+                for taskItem in group.tasks { expandTaskSubtree(taskItem) }
+            }
+        } else {
+            for taskItem in dataSource.flatTasks { expandTaskSubtree(taskItem) }
+        }
+    }
+
+    private func expandTaskSubtree(_ item: SmartGridTaskItem) {
+        guard !item.children.isEmpty, !collapsedTaskAnchors.contains(item.anchorID) else { return }
+        outlineView.expandItem(item)
+        for child in item.children { expandTaskSubtree(child) }
+    }
+
+    func recordExpansionChange(_ notification: Notification, expanded: Bool) {
+        if let group = notification.userInfo?["NSObject"] as? SmartGridGroupItem {
+            if expanded { collapsedGroupIDs.remove(group.id) } else { collapsedGroupIDs.insert(group.id) }
+        } else if let task = notification.userInfo?["NSObject"] as? SmartGridTaskItem {
+            if expanded { collapsedTaskAnchors.remove(task.anchorID) } else { collapsedTaskAnchors.insert(task.anchorID) }
+        }
+    }
+
+    func syncOutlineViewport() {
+        let clipWidth = scrollView.contentSize.width
+        if clipWidth > 0 {
+            if outlineView.frame.width < clipWidth {
+                outlineView.setFrameSize(NSSize(width: clipWidth, height: max(outlineView.frame.height, scrollView.contentSize.height)))
+            }
+            outlineView.sizeLastColumnToFit()
+        }
+        outlineView.tile()
+        outlineView.needsDisplay = true
     }
 
     @objc func handleDoubleClick() {

@@ -55,6 +55,17 @@ public enum ProjectHierarchyBuilder {
 
     /// Builds a deterministic recursive tree sorted by `orderKey` then `title`.
     public static func build(from projects: [ProjectNode], tasks: [TaskNode]) -> [ProjectHierarchyNode] {
+        var counts: [String: Int] = [:]
+        for task in tasks {
+            let clean = normalizeFolderPath(task.projectPath)
+            guard !clean.isEmpty else { continue }
+            counts[clean, default: 0] += 1
+        }
+        return build(from: projects, taskCounts: counts)
+    }
+
+    /// Builds a deterministic recursive tree from indexed `ProjectNode` rows and per-path task counts.
+    public static func build(from projects: [ProjectNode], taskCounts: [String: Int]) -> [ProjectHierarchyNode] {
         var metaByPath: [String: ProjectNode] = [:]
         var allPaths = Set<String>()
         var directCounts: [String: Int] = [:]
@@ -65,10 +76,10 @@ public enum ProjectHierarchyBuilder {
             metaByPath[clean] = project
             insertAncestors(of: clean, into: &allPaths)
         }
-        for task in tasks {
-            let clean = normalizeFolderPath(task.projectPath)
+        for (rawPath, count) in taskCounts where count > 0 {
+            let clean = normalizeFolderPath(rawPath)
             guard !clean.isEmpty else { continue }
-            directCounts[clean, default: 0] += 1
+            directCounts[clean, default: 0] += count
             insertAncestors(of: clean, into: &allPaths)
         }
 
