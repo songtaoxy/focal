@@ -22,9 +22,9 @@ enum InboxTriagePathCApplier {
         let repo = TaskFileRepository(repoRoot: repoURL)
         let priority = row.proposal.priority.flatMap { Priority(rawValue: $0.lowercased()) }
         let patch = TaskFilePatch(
+            newSection: row.proposal.suggestedSection.isEmpty ? nil : row.proposal.suggestedSection,
             newPriority: priority,
-            newTags: row.proposal.tags.isEmpty ? nil : row.proposal.tags,
-            newSection: row.proposal.suggestedSection.isEmpty ? nil : row.proposal.suggestedSection
+            newTags: row.proposal.tags.isEmpty ? nil : row.proposal.tags
         )
         _ = try repo.patchTask(relativePath: validPath, patch: patch)
 
