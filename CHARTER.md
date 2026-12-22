@@ -17,17 +17,19 @@
 
 ## §3. 裸金属性能硬预算（SLOs）
 
-- 冷启动首帧可交互 < 80ms；iPhone 唤醒剪贴板变更探测 < 0.05ms。
-- 10,000 行 Markdown UTF-8 零分配单趟解析 < 3ms；单行无损 CST 倒序写回 < 0.5ms 且非目标行 diff = 0。
-- 10,000 条任务 SQLite（WAL + 256MB mmap）多维分组与叶子节点防重算 Rollup 聚合 < 1.5ms。
+- 冷启动首帧可交互 < 80ms（SQLite 持久化缓存首帧 + 后台增量目录校验）；iPhone 唤醒剪贴板变更探测 < 0.05ms。
+- 单任务 `.md` 文件 Frontmatter 无损局部解析/补丁 < 0.5ms 且正文区域 byte-for-byte diff = 0。
+- 10,000 条任务 SQLite（WAL + 256MB mmap）多维分组、树保序与叶子节点防重算 Rollup 聚合 < 2.0ms。
 - UI 帧率锁死 120Hz（主线程单帧业务开销 < 2.5ms，禁止主线程任何磁盘、数据库或网络 I/O）。
 
-## §4. Focal Markdown 任务 DSL v1.0 唯一语法契约
+## §4. Focal Path C（一任务一 `.md`）存储与元数据契约 v2.0
 
-- 层级：`areas/<area>/<project>.md`（YAML Frontmatter）-> `## Section` -> 2 空格缩进 `- [<state>]` 任务树 + 同缩进 `> 附属备注`。
-- 五态：`[ ]` todo | `[-]` doing | `[!]` blocked | `[x]` done | `[~]` canceled。
-- 强类型行内属性：`!p0`~`!p3` | `@tag` | `#private`/`@local`（触发网络层物理熔断）| `due:/sched:/done:/remind:` | `est:/act:` | `rec:`（完成时固化原行并向上克隆新锚点下期任务）| `[key:: value]`（动态多维列）。
-- 稳定锚点：行尾 `^xxxxxx`（6 位小写 Crockford Base32，创建入 `_inbox_spool` 时当场生成，UI 默认隐藏，任何内外部编辑严禁删除既有锚点）。
+- 目录仅映射层级项目：`inbox/<slug>--<id>.md` | `areas/<path...>/<slug>--<id>.md`（可选 `_project.md` 存项目元信息与概览正文）| `archive/YYYY-MM/<slug>--<id>.md`（扁平按月分桶，原项目路径记于 Frontmatter `archived_from`）| `assets/YYYY-MM/` | `views/*.json`。前缀 `_` 保留为容器元文件，不计入任务实体。
+- 命名规则：`<slug>--<id>.md`（创建时由标题生成可读前缀，后续改标题默认不改文件名，身份唯一锚定于 6 位小写 Crockford Base32 `id`）。
+- 层级任务树：严格禁止用子目录表达子任务；任意深度任务树由同项目目录下的 Frontmatter `parent` + `order`（Fractional Indexing / 整数 `order_key`）表达，重挂或排序零目录搬迁。
+- 五态：`todo` (`[ ]`) | `doing` (`[-]`) | `blocked` (`[!]`) | `done` (`[x]`) | `canceled` (`[~]`)。
+- Frontmatter 结构化字段：`id` | `title` | `status` | `parent` | `section` | `order` | `priority` (`p0`~`p3`) | `tags` | `private`（触发网络层物理熔断）| `due`/`sched`/`done`/`remind` | `est`/`act` | `rec` | `custom`（动态多维列）| `archived_from` | `created`/`updated`；正文为自由 Markdown 文档。
+- 同步防风暴：`mirror/` 仅传递压缩同步快照包，`_inbox_spool/` 与 `_ops_wal/` 传递原子新建与 HLC 字段级增量，由 macOS `Reconciler` 统一落盘为一任务一 `.md`。
 
 ## §5. 极致视觉与流体交互准则
 

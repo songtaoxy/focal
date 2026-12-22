@@ -24,6 +24,7 @@ final class SmartGridTaskItem {
     let anchorID: AnchorID
     let groupID: String?
     var task: TaskNode
+    var children: [SmartGridTaskItem] = []
 
     init(anchorID: AnchorID, groupID: String?, task: TaskNode) {
         self.anchorID = anchorID
@@ -68,24 +69,15 @@ final class SmartGridDataSource: NSObject, NSOutlineViewDataSource {
 
         if !nextIsGrouped {
             let oldIDs = flatTasks.map(\.anchorID)
-            var nextFlat: [SmartGridTaskItem] = []
-            nextFlat.reserveCapacity(tasks.count)
-            for node in tasks {
-                let item: SmartGridTaskItem
-                if let cached = taskCache[node.anchorID], cached.groupID == nil {
-                    if cached.task != node {
-                        cached.task = node
-                        dirtyTasks.append(node.anchorID)
-                    }
-                    item = cached
-                } else {
-                    item = SmartGridTaskItem(anchorID: node.anchorID, groupID: nil, task: node)
-                }
-                nextTaskCache[node.anchorID] = item
-                nextFlat.append(item)
-            }
-            let structureChanged = modeChanged || oldIDs != nextFlat.map(\.anchorID)
-            flatTasks = nextFlat
+            let built = SmartGridTreeBuilder.buildForest(
+                nodes: tasks,
+                groupID: nil,
+                existingCache: taskCache,
+                nextCache: &nextTaskCache,
+                dirtyTasks: &dirtyTasks
+            )
+            let structureChanged = modeChanged || built.structureChanged || oldIDs != built.roots.map(\.anchorID)
+            flatTasks = built.roots
             groups = []
             groupCache = [:]
             taskCache = nextTaskCache
@@ -123,23 +115,15 @@ final class SmartGridDataSource: NSObject, NSOutlineViewDataSource {
         for key in bucketOrder {
             let nodes = bucketNodes[key] ?? []
             let rollup = rollupLookup[key] ?? Self.leafRollup(label: key, tasks: nodes)
-            var childItems: [SmartGridTaskItem] = []
-            childItems.reserveCapacity(nodes.count)
-
-            for node in nodes {
-                let item: SmartGridTaskItem
-                if let cached = taskCache[node.anchorID], cached.groupID == key {
-                    if cached.task != node {
-                        cached.task = node
-                        dirtyTasks.append(node.anchorID)
-                    }
-                    item = cached
-                } else {
-                    item = SmartGridTaskItem(anchorID: node.anchorID, groupID: key, task: node)
-                }
-                nextTaskCache[node.anchorID] = item
-                childItems.append(item)
-            }
+            let built = SmartGridTreeBuilder.buildForest(
+                nodes: nodes,
+                groupID: key,
+                existingCache: taskCache,
+                nextCache: &nextTaskCache,
+                dirtyTasks: &dirtyTasks
+            )
+            let childItems = built.roots
+            if built.structureChanged { structureChanged = true }
 
             if let cachedGroup = groupCache[key] {
                 let oldChildIDs = cachedGroup.tasks.map(\.anchorID)
@@ -193,6 +177,9 @@ final class SmartGridDataSource: NSObject, NSOutlineViewDataSource {
         if let group = item as? SmartGridGroupItem {
             return group.tasks.count
         }
+        if let taskItem = item as? SmartGridTaskItem {
+            return taskItem.children.count
+        }
         return 0
     }
 
@@ -203,11 +190,18 @@ final class SmartGridDataSource: NSObject, NSOutlineViewDataSource {
         if let group = item as? SmartGridGroupItem {
             return group.tasks[index]
         }
-        preconditionFailure("Task items have no outline children.")
+        if let taskItem = item as? SmartGridTaskItem {
+            return taskItem.children[index]
+        }
+        preconditionFailure("Unexpected outline item.")
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        item is SmartGridGroupItem
+        if item is SmartGridGroupItem { return true }
+        if let taskItem = item as? SmartGridTaskItem {
+            return !taskItem.children.isEmpty
+        }
+        return false
     }
 
     // MARK: - Grouping & Fallback Leaf Rollup

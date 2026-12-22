@@ -17,6 +17,11 @@ public enum WalFieldName: String, Sendable, Equatable, Hashable, Codable, CaseIt
     case notes
     case section
     case archived
+    case parent
+    case order
+    case projectPath
+    case body
+    case archivedFrom
 }
 
 /// Compact field-level CRDT mutation stored in `_ops_wal/*.jsonl`.

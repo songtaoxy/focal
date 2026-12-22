@@ -91,6 +91,10 @@ struct MacWorkspaceView: View {
                         presetRow(for: spec)
                     }
                 }
+                MacProjectSidebarSection(
+                    coordinator: coordinator,
+                    nodes: coordinator.projectHierarchy(for: coordinator.snapshot?.tasks ?? [])
+                )
             }
             .listStyle(.sidebar)
 
@@ -137,7 +141,8 @@ struct MacWorkspaceView: View {
     }
 
     private var detailContent: some View {
-        let activeTasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
+        let baseTasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
+        let activeTasks = coordinator.filteredTasksBySelectedProject(baseTasks)
         return VStack(alignment: .leading, spacing: 0) {
             if hasHeaderBanners {
                 VStack(alignment: .leading, spacing: 8) {

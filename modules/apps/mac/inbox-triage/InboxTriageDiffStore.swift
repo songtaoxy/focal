@@ -258,7 +258,15 @@ public final class InboxTriageDiffStore: ObservableObject {
 
     private nonisolated static func applyLinesAtomically(targets: [TriageProposalRow], repoURL: URL) throws -> Int {
         var applied = 0
-        let grouped = Dictionary(grouping: targets) { $0.sourceRelativePath ?? "" }
+        var legacyTargets: [TriageProposalRow] = []
+        for row in targets {
+            if try InboxTriagePathCApplier.applyIfPathC(row: row, repoURL: repoURL) {
+                applied += 1
+            } else {
+                legacyTargets.append(row)
+            }
+        }
+        let grouped = Dictionary(grouping: legacyTargets) { $0.sourceRelativePath ?? "" }
         for (relPath, fileRows) in grouped where !relPath.isEmpty {
             let validPath = try GitProcessRunner.validateRelativePath(relPath)
             let fileURL = repoURL.appendingPathComponent(validPath)

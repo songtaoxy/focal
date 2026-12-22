@@ -52,6 +52,9 @@ class TaskEntry:
     columns: Dict[str, str] = field(default_factory=dict)
     notes: List[str] = field(default_factory=list)
     is_leaf: bool = True
+    parent_anchor_id: Optional[str] = None
+    order_key: Optional[str] = None
+    archived_from: Optional[str] = None
 
 
 def parse_minutes(raw: str) -> int:
@@ -79,10 +82,127 @@ def extract_date_prefix(raw: Optional[str]) -> Optional[str]:
         return None
 
 
+def _yaml_unquote(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        return s[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        return s[1:-1]
+    return s
+
+
+def _empty_to_none(raw: Optional[str]) -> Optional[str]:
+    if raw is None:
+        return None
+    val = raw.strip()
+    return None if not val or val.lower() == "null" else val
+
+
+def parse_frontmatter(lines: List[str]) -> Tuple[Dict[str, str], List[str], Dict[str, str], int]:
+    """Parse minimal Path C YAML frontmatter; return (scalars, tags, custom, body_start_idx)."""
+    if not lines or lines[0].strip() != "---":
+        return {}, [], {}, 0
+    end_idx = -1
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end_idx = i
+            break
+    if end_idx == -1:
+        return {}, [], {}, 0
+
+    scalars: Dict[str, str] = {}
+    tags: List[str] = []
+    custom: Dict[str, str] = {}
+    section_mode: Optional[str] = None
+    for line in lines[1:end_idx]:
+        trimmed = line.strip()
+        if not trimmed or trimmed.startswith("#"):
+            continue
+        if line.startswith(("  ", "\t")):
+            if section_mode == "tags" and trimmed.startswith("- "):
+                item = _yaml_unquote(trimmed[2:])
+                if item:
+                    tags.append(item)
+            elif section_mode == "custom" and ":" in trimmed:
+                k, v = trimmed.split(":", 1)
+                key = k.strip()
+                if key:
+                    custom[key] = _yaml_unquote(v)
+            continue
+        section_mode = None
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        key = k.strip()
+        raw_val = v.strip()
+        if key == "tags":
+            if not raw_val:
+                section_mode = "tags"
+            elif raw_val.startswith("[") and raw_val.endswith("]"):
+                tags = [_yaml_unquote(part) for part in raw_val[1:-1].split(",") if _yaml_unquote(part)]
+            else:
+                tags = [_yaml_unquote(raw_val)]
+        elif key == "custom":
+            if not raw_val:
+                section_mode = "custom"
+        else:
+            scalars[key] = _yaml_unquote(raw_val)
+    return scalars, tags, custom, end_idx + 1
+
+
+def _parse_pathc_entry(
+    scalars: Dict[str, str],
+    tags: List[str],
+    custom: Dict[str, str],
+    body_lines: List[str],
+    rel_path: str,
+) -> TaskEntry:
+    anchor_id = _empty_to_none(scalars.get("id"))
+    raw_status = (scalars.get("status") or "todo").strip().lower()
+    status = raw_status if raw_status in ("todo", "doing", "blocked", "done", "canceled") else "todo"
+    title = scalars.get("title") or ""
+    raw_prio = _empty_to_none(scalars.get("priority"))
+    priority = raw_prio.lower() if raw_prio else None
+    is_private_fm = (scalars.get("private") or "").strip().lower() in ("true", "1", "yes")
+    body_text = "\n".join(body_lines)
+    is_private = is_private_fm or bool(PRIVACY_RE.search(title)) or bool(PRIVACY_RE.search(body_text))
+    filtered_tags = sorted(set(t for t in tags if t.lower() != "local"))
+    notes = [ln.strip() for ln in body_lines if ln.strip()]
+    project_path = rel_path.rsplit("/", 1)[0] if "/" in rel_path else ""
+    return TaskEntry(
+        anchor_id=anchor_id,
+        status=status,
+        title=title,
+        project_path=project_path,
+        section=scalars.get("section") or "",
+        line_number=1,
+        indent_level=0,
+        priority=priority,
+        tags=filtered_tags,
+        is_private=is_private,
+        due=_empty_to_none(scalars.get("due")),
+        sched=_empty_to_none(scalars.get("sched")),
+        done=_empty_to_none(scalars.get("done")),
+        remind=_empty_to_none(scalars.get("remind")),
+        rec=_empty_to_none(scalars.get("rec")),
+        est_minutes=parse_minutes(scalars.get("est") or ""),
+        act_minutes=parse_minutes(scalars.get("act") or ""),
+        columns=custom,
+        notes=notes,
+        parent_anchor_id=_empty_to_none(scalars.get("parent")),
+        order_key=_empty_to_none(scalars.get("order")),
+        archived_from=_empty_to_none(scalars.get("archived_from")),
+    )
+
+
 def parse_markdown_file(path: Path, repo_root: Path) -> List[TaskEntry]:
     rel_path = path.relative_to(repo_root).as_posix()
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
+    scalars, fm_tags, fm_custom, body_start = parse_frontmatter(lines)
+    if scalars.get("id") and ("status" in scalars or "title" in scalars):
+        return [_parse_pathc_entry(scalars, fm_tags, fm_custom, lines[body_start:], rel_path)]
+
     entries: List[TaskEntry] = []
     in_frontmatter = False
     section = ""
@@ -174,18 +294,24 @@ def parse_markdown_file(path: Path, repo_root: Path) -> List[TaskEntry]:
 def collect_repo_tasks(repo_root: Path, exclude_private: bool) -> Tuple[List[TaskEntry], List[str]]:
     tasks: List[TaskEntry] = []
     scanned_files: List[str] = []
-    for folder in ("areas", "archive"):
+    for folder in ("inbox", "areas", "archive"):
         target = repo_root / folder
         if not target.exists():
             continue
         for md_file in sorted(target.rglob("*.md")):
-            if any(part.startswith(".") for part in md_file.relative_to(repo_root).parts):
+            rel_parts = md_file.relative_to(repo_root).parts
+            if any(part.startswith(".") or part.startswith("_") for part in rel_parts):
                 continue
             scanned_files.append(md_file.relative_to(repo_root).as_posix())
             parsed = parse_markdown_file(md_file, repo_root)
-            if exclude_private:
-                parsed = [t for t in parsed if not t.is_private]
             tasks.extend(parsed)
+    parent_ids = {t.parent_anchor_id for t in tasks if t.parent_anchor_id}
+    if parent_ids:
+        for task in tasks:
+            if task.anchor_id and task.anchor_id in parent_ids:
+                task.is_leaf = False
+    if exclude_private:
+        tasks = [t for t in tasks if not t.is_private]
     return tasks, scanned_files
 
 

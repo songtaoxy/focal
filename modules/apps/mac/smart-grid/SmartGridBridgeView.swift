@@ -40,7 +40,8 @@ struct SmartGridBridgeView: NSViewRepresentable {
     /// Convenience initializer wiring directly to `AppCoordinator` state and async commands.
     @MainActor
     init(coordinator: AppCoordinator) {
-        self.tasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
+        let baseTasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
+        self.tasks = coordinator.filteredTasksBySelectedProject(baseTasks)
         self.snapshot = coordinator.snapshot
         self.viewSpec = coordinator.selectedViewSpec
         self.isSearchActive = coordinator.searchResults != nil

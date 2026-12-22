@@ -28,7 +28,7 @@
       "minLength": 1,
       "default": "archive",
       "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$",
-      "description": "Relative directory path under the task repository root where YYYY-MM.md archive files are stored."
+      "description": "Relative directory path under the task repository root where flat monthly archive/YYYY-MM/<slug>--<id>.md buckets are stored (original project recorded in frontmatter archived_from)."
     },
     "excludedTags": {
       "type": "array",

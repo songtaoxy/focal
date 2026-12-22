@@ -164,6 +164,7 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
     @usableFromInline let lineNumberRaw: Int32
     @usableFromInline let indentLevelRaw: Int32
     public let status: TaskStatus
+    public let fileExtras: TaskFileExtras?
 
     @inlinable public var projectPath: String { text.projectPath }
     @inlinable public var section: String { text.section }
@@ -174,7 +175,7 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case anchorID, projectPath, section, lineNumber, indentLevel
-        case parentAnchorID, status, title, notes, meta, rawLine
+        case parentAnchorID, status, title, notes, meta, rawLine, fileExtras
     }
 
     public init(
@@ -188,7 +189,8 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
         title: String,
         notes: [String] = [],
         meta: InlineMeta = .empty,
-        rawLine: String = ""
+        rawLine: String = "",
+        fileExtras: TaskFileExtras? = nil
     ) {
         self.anchorID = anchorID
         self.parentAnchorID = parentAnchorID
@@ -197,6 +199,7 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
         self.status = status
         self.notes = notes
         self.meta = meta
+        self.fileExtras = fileExtras
         self.text = .owned(OwnedTaskText(projectPath: projectPath, section: section, title: title, rawLine: rawLine))
     }
 
@@ -209,7 +212,8 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
         status: TaskStatus,
         notes: [String] = [],
         meta: InlineMeta = .empty,
-        text: TaskTextStorage
+        text: TaskTextStorage,
+        fileExtras: TaskFileExtras? = nil
     ) {
         self.anchorID = anchorID
         self.parentAnchorID = parentAnchorID
@@ -218,15 +222,15 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
         self.status = status
         self.notes = notes
         self.meta = meta
+        self.fileExtras = fileExtras
         self.text = text
     }
 
-    /// Returns a copy with updated attached notes while preserving zero-copy text storage.
     @inlinable
     public func replacingNotes(_ newNotes: [String]) -> TaskNode {
         TaskNode(
             anchorID: anchorID, lineNumber: lineNumber, indentLevel: indentLevel,
-            parentAnchorID: parentAnchorID, status: status, notes: newNotes, meta: meta, text: text
+            parentAnchorID: parentAnchorID, status: status, notes: newNotes, meta: meta, text: text, fileExtras: fileExtras
         )
     }
 
@@ -243,7 +247,8 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
             title: try c.decode(String.self, forKey: .title),
             notes: try c.decode([String].self, forKey: .notes),
             meta: try c.decode(InlineMeta.self, forKey: .meta),
-            rawLine: try c.decode(String.self, forKey: .rawLine)
+            rawLine: try c.decode(String.self, forKey: .rawLine),
+            fileExtras: try c.decodeIfPresent(TaskFileExtras.self, forKey: .fileExtras)
         )
     }
 
@@ -260,5 +265,6 @@ public struct TaskNode: Sendable, Equatable, Hashable, Codable, Identifiable {
         try c.encode(notes, forKey: .notes)
         try c.encode(meta, forKey: .meta)
         try c.encode(rawLine, forKey: .rawLine)
+        try c.encodeIfPresent(fileExtras, forKey: .fileExtras)
     }
 }

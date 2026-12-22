@@ -2,7 +2,7 @@ import Foundation
 
 /// Versioned schema DDL and idempotent migration runner for the derived SQLite index.
 enum SchemaMigrations {
-    static let currentVersion: Int64 = 1
+    static let currentVersion: Int64 = 2
 
     static func migrateIfNeeded(connection: SQLiteConnection) throws {
         let existingVersion = try connection.querySingleInt64("PRAGMA user_version;")
@@ -14,6 +14,9 @@ enum SchemaMigrations {
             if existingVersion < 1 {
                 try applyV1(connection: connection)
             }
+            if existingVersion < 2 {
+                try applyV2PathC(connection: connection)
+            }
             try connection.execute("PRAGMA user_version = \(currentVersion);")
             try connection.execute(
                 """
@@ -22,6 +25,48 @@ enum SchemaMigrations {
                 """
             )
         }
+    }
+
+    private static func applyV2PathC(connection: SQLiteConnection) throws {
+        let projectCols = [
+            "ALTER TABLE projects ADD COLUMN parent_path TEXT;",
+            "ALTER TABLE projects ADD COLUMN depth INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE projects ADD COLUMN order_key TEXT NOT NULL DEFAULT 'a0';",
+            "ALTER TABLE projects ADD COLUMN has_meta_file INTEGER NOT NULL DEFAULT 1;",
+            "ALTER TABLE projects ADD COLUMN meta_mtime REAL NOT NULL DEFAULT 0;",
+            "ALTER TABLE projects ADD COLUMN status TEXT NOT NULL DEFAULT 'active';",
+            "ALTER TABLE projects ADD COLUMN icon TEXT;",
+        ]
+        for sql in projectCols { try? connection.execute(sql) }
+
+        let taskCols = [
+            "ALTER TABLE tasks ADD COLUMN file_path TEXT NOT NULL DEFAULT '';",
+            "ALTER TABLE tasks ADD COLUMN root_anchor_id TEXT;",
+            "ALTER TABLE tasks ADD COLUMN tree_depth INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE tasks ADD COLUMN tree_path TEXT NOT NULL DEFAULT '';",
+            "ALTER TABLE tasks ADD COLUMN order_key TEXT NOT NULL DEFAULT '1000';",
+            "ALTER TABLE tasks ADD COLUMN body_markdown TEXT NOT NULL DEFAULT '';",
+            "ALTER TABLE tasks ADD COLUMN archived_from TEXT;",
+            "ALTER TABLE tasks ADD COLUMN is_archived INTEGER NOT NULL DEFAULT 0;",
+            "ALTER TABLE tasks ADD COLUMN file_mtime REAL NOT NULL DEFAULT 0;",
+            "ALTER TABLE tasks ADD COLUMN content_hash TEXT NOT NULL DEFAULT '';",
+        ]
+        for sql in taskCols { try? connection.execute(sql) }
+
+        try connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_projects_parent
+                ON projects (parent_path, order_key);
+            CREATE INDEX IF NOT EXISTS idx_tasks_tree_path
+                ON tasks (project_path, tree_path, order_key);
+            CREATE INDEX IF NOT EXISTS idx_tasks_parent
+                ON tasks (parent_anchor_id, order_key);
+            CREATE INDEX IF NOT EXISTS idx_tasks_file_path
+                ON tasks (file_path);
+            CREATE INDEX IF NOT EXISTS idx_tasks_archived
+                ON tasks (is_archived, project_path);
+            """
+        )
     }
 
     private static func applyV1(connection: SQLiteConnection) throws {

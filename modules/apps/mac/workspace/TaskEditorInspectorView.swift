@@ -121,6 +121,7 @@ struct TaskEditorInspectorView: View {
                     TextField("@work @urgent", text: $tagsDraft)
                         .textFieldStyle(.roundedBorder)
                 }
+                TaskBodyEditorSection(coordinator: coordinator, anchorID: anchorID)
             }
         }
     }

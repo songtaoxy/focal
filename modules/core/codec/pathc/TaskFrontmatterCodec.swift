@@ -1,0 +1,142 @@
+import Foundation
+
+/// Errors emitted by Path C single-task `.md` Frontmatter parsing or patching.
+public enum PathCCodecError: Error, Sendable, Equatable {
+    case invalidUTF8
+    case missingFrontmatter
+    case missingAnchorID(String)
+    case unsafeRelativePath(String)
+    case fileAlreadyExists(String)
+    case taskNotFound(AnchorID)
+}
+
+/// Lossless parser, serializer, and targeted Frontmatter patcher for Path C single-task `.md` files.
+public enum TaskFrontmatterCodec {
+    static let knownKeys: Set<String> = [
+        "id", "title", "status", "parent", "section", "order",
+        "priority", "tags", "private", "due", "sched", "done",
+        "remind", "est", "act", "rec", "custom", "archived_from",
+        "created", "updated",
+    ]
+
+    /// Parses a standalone Path C task file while capturing exact body bytes after the closing `---`.
+    public static func parse(data: Data, filePath: String, fallbackAnchorID: AnchorID? = nil) throws -> TaskFileDocument {
+        guard let text = String(data: data, encoding: .utf8) else { throw PathCCodecError.invalidUTF8 }
+        let lineEnding: LineEnding = text.contains("\r\n") ? .crlf : .lf
+        let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
+        let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
+        let s = parsed.scalars
+        let anchorID = s["id"].flatMap(AnchorID.init(rawValue:))
+            ?? fallbackAnchorID
+            ?? TaskTreeKeys.extractAnchorID(fromFileName: filePath)
+        guard let resolvedID = anchorID else { throw PathCCodecError.missingAnchorID(filePath) }
+
+        let meta = InlineMeta(
+            priority: s["priority"].flatMap { $0.isEmpty || $0 == "null" ? nil : Priority(rawValue: $0.lowercased()) },
+            tags: parsed.tags,
+            isPrivate: TaskFrontmatterYAML.parseBool(s["private"]),
+            due: TaskFrontmatterYAML.emptyToNil(s["due"]),
+            scheduled: TaskFrontmatterYAML.emptyToNil(s["sched"]),
+            done: TaskFrontmatterYAML.emptyToNil(s["done"]),
+            remind: TaskFrontmatterYAML.emptyToNil(s["remind"]),
+            estimatedMinutes: s["est"].flatMap(Int.init),
+            actualMinutes: s["act"].flatMap(Int.init),
+            recurrence: TaskFrontmatterYAML.emptyToNil(s["rec"]),
+            customColumns: parsed.custom
+        )
+        return TaskFileDocument(
+            anchorID: resolvedID,
+            filePath: filePath,
+            projectPath: inferProjectPath(fromFilePath: filePath),
+            parentAnchorID: s["parent"].flatMap { $0.isEmpty || $0 == "null" ? nil : AnchorID(rawValue: $0) },
+            section: s["section"] ?? "",
+            orderKey: TaskFrontmatterYAML.emptyToNil(s["order"]) ?? "1000",
+            status: s["status"].flatMap(TaskStatus.init(rawValue:)) ?? .todo,
+            title: s["title"] ?? "",
+            meta: meta,
+            bodyMarkdown: String(data: split.bodyBytes, encoding: .utf8) ?? "",
+            archivedFrom: TaskFrontmatterYAML.emptyToNil(s["archived_from"]),
+            created: TaskFrontmatterYAML.emptyToNil(s["created"]),
+            updated: TaskFrontmatterYAML.emptyToNil(s["updated"]),
+            lineEnding: lineEnding,
+            rawFrontmatter: split.rawFrontmatter,
+            extraFrontmatter: s.filter { !knownKeys.contains($0.key) }
+        )
+    }
+
+    /// Serializes a `TaskFileDocument` into canonical Path C Markdown bytes.
+    public static func serialize(_ doc: TaskFileDocument) -> Data {
+        let eol = doc.lineEnding.rawValue
+        let fm = TaskFrontmatterYAML.renderFrontmatter(doc, eol: eol)
+        let combined = doc.bodyMarkdown.isEmpty ? fm : "\(fm)\(eol)\(doc.bodyMarkdown)"
+        return Data(combined.utf8)
+    }
+
+    /// Applies a `TaskFilePatch` to raw UTF-8 bytes; when `newBodyMarkdown` is nil, body bytes are preserved verbatim.
+    public static func applyPatch(_ patch: TaskFilePatch, to data: Data, filePath: String) throws -> Data {
+        let current = try parse(data: data, filePath: filePath)
+        let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
+        var custom = current.meta.customColumns
+        for (k, v) in patch.customColumnUpdates {
+            if let v, !v.isEmpty { custom[k] = v } else { custom.removeValue(forKey: k) }
+        }
+        let updatedMeta = InlineMeta(
+            priority: patch.clearPriority ? nil : (patch.newPriority ?? current.meta.priority),
+            tags: patch.newTags ?? current.meta.tags,
+            isPrivate: patch.newIsPrivate ?? current.meta.isPrivate,
+            due: patch.clearDue ? nil : (patch.newDue ?? current.meta.due),
+            scheduled: patch.clearScheduled ? nil : (patch.newScheduled ?? current.meta.scheduled),
+            done: patch.clearDone ? nil : (patch.newDone ?? current.meta.done),
+            remind: patch.clearRemind ? nil : (patch.newRemind ?? current.meta.remind),
+            estimatedMinutes: patch.clearEstimatedMinutes ? nil : (patch.newEstimatedMinutes ?? current.meta.estimatedMinutes),
+            actualMinutes: patch.clearActualMinutes ? nil : (patch.newActualMinutes ?? current.meta.actualMinutes),
+            recurrence: patch.clearRecurrence ? nil : (patch.newRecurrence ?? current.meta.recurrence),
+            customColumns: custom
+        )
+        let next = TaskFileDocument(
+            anchorID: current.anchorID,
+            filePath: current.filePath,
+            projectPath: current.projectPath,
+            parentAnchorID: patch.newParent ?? current.parentAnchorID,
+            section: patch.newSection ?? current.section,
+            orderKey: patch.newOrderKey ?? current.orderKey,
+            status: patch.newStatus ?? current.status,
+            title: patch.newTitle ?? current.title,
+            meta: updatedMeta,
+            bodyMarkdown: patch.newBodyMarkdown ?? "",
+            archivedFrom: patch.clearArchivedFrom ? nil : (patch.newArchivedFrom ?? current.archivedFrom),
+            created: current.created,
+            updated: patch.newUpdated ?? current.updated,
+            lineEnding: current.lineEnding,
+            rawFrontmatter: "",
+            extraFrontmatter: current.extraFrontmatter
+        )
+        let eol = current.lineEnding.rawValue
+        var out = Data(TaskFrontmatterYAML.renderFrontmatter(next, eol: eol).utf8)
+        if let newBody = patch.newBodyMarkdown {
+            if !newBody.isEmpty {
+                out.append(contentsOf: eol.utf8)
+                out.append(contentsOf: newBody.utf8)
+            }
+        } else {
+            out.append(split.separatorBytes)
+            out.append(split.bodyBytes)
+        }
+        return out
+    }
+
+    public static func inferProjectPath(fromFilePath filePath: String) -> String {
+        let clean = filePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .replacingOccurrences(of: "\\", with: "/")
+        guard let idx = clean.lastIndex(of: "/") else { return "" }
+        return String(clean[..<idx])
+    }
+
+    static func parseYAMLMap(_ fm: String) -> (scalars: [String: String], tags: [String], custom: [String: String]) {
+        TaskFrontmatterYAML.parseYAMLMap(fm)
+    }
+
+    static func yamlQuote(_ value: String) -> String {
+        TaskFrontmatterYAML.yamlQuote(value)
+    }
+}
