@@ -114,7 +114,7 @@ struct MacProjectSidebarSection: View {
                 coordinator.selectProject(path: node.projectPath)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: hasChildren ? "folder" : "doc.text")
+                    Image(systemName: hasChildren && isExpanded ? "folder.fill" : "folder")
                         .font(.system(size: 11))
                         .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.tertiaryText.color)
                     Text(node.title)
@@ -123,7 +123,7 @@ struct MacProjectSidebarSection: View {
                         .lineLimit(1)
                     Spacer()
                     Text("\(node.taskCount)")
-                        .font(FocalTypography.caption)
+                        .font(FocalTypography.numericCaption)
                         .foregroundStyle(FocalColorPalette.tertiaryText.color)
                 }
                 .contentShape(Rectangle())

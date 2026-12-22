@@ -281,6 +281,10 @@ public actor SpaceSession {
         let mtime = fileMtime ?? Self.fileModificationTime(at: fileURL)
         let hash = Self.contentHashHex(for: data)
         let parsed = try codec.parseDocument(utf8: data, projectPath: relativePath)
+        if parsed.tasks.isEmpty {
+            try await store.deleteDocument(projectPath: relativePath)
+            return false
+        }
         let changed = try await store.upsertDocumentIfChanged(parsed, fileMtime: mtime, contentHash: hash)
         indexedPaths.insert(relativePath)
         return changed

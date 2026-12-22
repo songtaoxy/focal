@@ -5,6 +5,7 @@ extension PathCStoreIndexer {
     private static let sqlSelectAllProjects = """
         SELECT project_path, parent_path, depth, slug, title, order_key, has_meta_file, meta_mtime, status, icon
         FROM projects
+        WHERE project_path NOT LIKE '%.md'
         ORDER BY depth ASC, order_key ASC, title ASC;
         """
 

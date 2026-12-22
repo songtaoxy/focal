@@ -8,6 +8,25 @@ public extension AppCoordinator {
         selectedProjectPath = (normalized?.isEmpty == true) ? nil : normalized
     }
 
+    /// Display title for the currently selected project directory, if any.
+    var selectedProjectTitle: String? {
+        guard let selectedProjectPath, !selectedProjectPath.isEmpty else { return nil }
+        if let node = Self.findProjectNode(path: selectedProjectPath, in: cachedProjectHierarchy) {
+            return node.title
+        }
+        return selectedProjectPath.split(separator: "/").last.map(String.init) ?? selectedProjectPath
+    }
+
+    private static func findProjectNode(path: String, in nodes: [ProjectHierarchyNode]) -> ProjectHierarchyNode? {
+        for node in nodes {
+            if node.projectPath == path { return node }
+            if let children = node.children, let match = findProjectNode(path: path, in: children) {
+                return match
+            }
+        }
+        return nil
+    }
+
     /// Filters a task list by `selectedProjectPath`, matching descendants recursively.
     func filteredTasksBySelectedProject(_ tasks: [TaskNode]) -> [TaskNode] {
         guard let selectedProjectPath, !selectedProjectPath.isEmpty else { return tasks }

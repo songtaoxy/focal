@@ -62,7 +62,7 @@ struct FocalMacApp: App {
     var body: some Scene {
         WindowGroup("Focal") {
             MacWorkspaceView(coordinator: coordinator)
-                .frame(minWidth: 780, minHeight: 520)
+                .frame(minWidth: 780, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
                 .onAppear {
                     quickHUD.prewarm(coordinator: coordinator)
                 }
@@ -76,6 +76,7 @@ struct FocalMacApp: App {
                     InboxTriageSplitView(coordinator: coordinator, store: triageStore)
                 }
         }
+        .defaultSize(width: 1120, height: 720)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("快速捕获 (QuickHUD)") {
