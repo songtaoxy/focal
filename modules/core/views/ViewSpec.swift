@@ -243,7 +243,7 @@ public struct ViewSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
     public static let defaultInboxTriage = ViewSpec(
         id: "inbox-triage",
         title: "Inbox Triage",
-        filter: ViewFilterSpec(statuses: [.todo], projectPathPrefix: "inbox/", includePrivate: true),
+        filter: ViewFilterSpec(statuses: [.todo], projectPathPrefix: "inbox", includePrivate: true),
         groupBy: .project,
         sortBy: .lineOrder,
         columns: ["status", "title", "priority", "tags", "due", "project"],

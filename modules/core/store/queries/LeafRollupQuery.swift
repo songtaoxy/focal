@@ -138,9 +138,18 @@ final class LeafRollupQuery {
             bindings.append(contentsOf: sorted.map { .text($0) })
         }
 
-        if let prefix = filter.projectPathPrefix, !prefix.isEmpty {
-            conditions.append("INSTR(t.project_path, ?) = 1")
-            bindings.append(.text(prefix))
+        if let prefix = filter.projectPathPrefix {
+            let normalized = ProjectNode.normalizePath(prefix)
+            if !normalized.isEmpty {
+                if normalized.lowercased().hasSuffix(".md") {
+                    conditions.append("INSTR(t.project_path, ?) = 1")
+                    bindings.append(.text(normalized))
+                } else {
+                    conditions.append("(t.project_path = ? OR INSTR(t.project_path, ?) = 1)")
+                    bindings.append(.text(normalized))
+                    bindings.append(.text(normalized + "/"))
+                }
+            }
         }
 
         if let rawQuery = filter.searchQuery {
