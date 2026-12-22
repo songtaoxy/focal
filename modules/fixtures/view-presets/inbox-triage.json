@@ -4,7 +4,7 @@
   "title": "Inbox Triage",
   "filter": {
     "statuses": ["todo"],
-    "projectPathPrefix": "inbox/",
+    "projectPathPrefix": "inbox",
     "includePrivate": true
   },
   "groupBy": "project",

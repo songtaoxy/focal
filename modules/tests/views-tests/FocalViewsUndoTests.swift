@@ -121,6 +121,87 @@ struct FocalViewsUndoTests {
         #expect(!customSnap.effectiveGroups.isEmpty)
     }
 
+    @Test("Path C inbox triage matches inbox/, legacy trailing slash, and directory boundaries")
+    func pathCInboxTriageAndPrefixBoundaries() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FocalWorkspaceInitializer.initialize(at: root)
+
+        let files: [(String, String)] = [
+            ("inbox/md--v3n1am.md", "---\nid: v3n1am\ntitle: Inbox note\nstatus: todo\n---\n"),
+            ("inbox/sub/nested--s1b2c3.md", "---\nid: s1b2c3\ntitle: Nested inbox note\nstatus: todo\n---\n"),
+            ("areas/a/task--a00001.md", "---\nid: a00001\ntitle: Area A\nstatus: todo\n---\n"),
+            ("areas/ab/task--ab0001.md", "---\nid: ab0001\ntitle: Area AB\nstatus: todo\n---\n"),
+        ]
+        let fm = FileManager.default
+        for (relPath, content) in files {
+            let fileURL = root.appendingPathComponent(relPath)
+            try fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(content.utf8).write(to: fileURL)
+        }
+
+        let repo = TaskFileRepository(repoRoot: root)
+        let store = try FocalTaskStore(path: ":memory:")
+        let indexedCount = try await store.syncPathCRepository(repo.scanRepository())
+        #expect(indexedCount == 4)
+
+        let codec = FocalCodec()
+        try await store.upsertDocument(
+            codec.parseDocument(utf8: Data("- [ ] Sibling inbox prefix ^a1b2c3\n".utf8), projectPath: "inbox-archive"),
+            fileMtime: 1.0,
+            contentHash: "h-sibling"
+        )
+
+        let inboxPreset = try await ViewQueryCompiler.execute(.defaultInboxTriage, on: store)
+        #expect(Set(inboxPreset.grid.tasks.map(\.anchorID.rawValue)) == ["v3n1am", "s1b2c3"])
+
+        let legacySlashSpec = ViewSpec(
+            id: "inbox-legacy",
+            title: "Inbox Legacy",
+            filter: ViewFilterSpec(statuses: [.todo], projectPathPrefix: "inbox/", includePrivate: true),
+            groupBy: .project,
+            sortBy: .lineOrder,
+            columns: ["status", "title", "project"],
+            showLeafRollup: false
+        )
+        let legacySlash = try await ViewQueryCompiler.execute(legacySlashSpec, on: store)
+        #expect(Set(legacySlash.grid.tasks.map(\.anchorID.rawValue)) == ["v3n1am", "s1b2c3"])
+
+        let areaASpec = ViewSpec(
+            id: "area-a",
+            title: "Area A",
+            filter: ViewFilterSpec(statuses: [.todo], projectPathPrefix: "/areas/a/", includePrivate: true),
+            groupBy: .project,
+            sortBy: .lineOrder,
+            columns: ["status", "title", "project"],
+            showLeafRollup: false
+        )
+        let areaA = try await ViewQueryCompiler.execute(areaASpec, on: store)
+        #expect(areaA.grid.tasks.map(\.anchorID.rawValue) == ["a00001"])
+
+        try await store.upsertDocument(
+            codec.parseDocument(utf8: Data("- [ ] Legacy doc task ^aa0099\n".utf8), projectPath: "areas/work/alpha.md"),
+            fileMtime: 1.0,
+            contentHash: "h-legacy-md"
+        )
+        try await store.upsertDocument(
+            codec.parseDocument(utf8: Data("- [ ] Other doc task ^aa0098\n".utf8), projectPath: "areas/work/alpha-extra.md"),
+            fileMtime: 1.0,
+            contentHash: "h-legacy-md2"
+        )
+        let mdPrefixSpec = ViewSpec(
+            id: "legacy-md",
+            title: "Legacy MD",
+            filter: ViewFilterSpec(statuses: [.todo], projectPathPrefix: "areas/work/alpha.md", includePrivate: true),
+            groupBy: .project,
+            sortBy: .lineOrder,
+            columns: ["status", "title", "project"],
+            showLeafRollup: false
+        )
+        let mdPrefix = try await ViewQueryCompiler.execute(mdPrefixSpec, on: store)
+        #expect(mdPrefix.grid.tasks.map(\.anchorID.rawValue) == ["aa0099"])
+    }
+
     @Test("Multi-step undo/redo byte exact with CRLF and anchors")
     func multiStepUndoRedoByteExactWithCRLFAndAnchors() throws {
         let codec = FocalCodec()
