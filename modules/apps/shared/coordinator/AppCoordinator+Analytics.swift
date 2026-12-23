@@ -6,6 +6,7 @@ extension AppCoordinator {
     /// Switches the main detail area to the native analytics overview and refreshes stats.
     public func selectAnalytics() async {
         isAnalyticsSelected = true
+        isClipVaultSelected = false
         clearSearch()
         await refreshAnalytics()
     }

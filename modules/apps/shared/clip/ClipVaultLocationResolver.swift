@@ -134,10 +134,22 @@ public struct ClipVaultLocationResolver: Sendable {
         }
 
         #if os(macOS)
-        let mobileDocs = fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        if fm.fileExists(atPath: mobileDocs.path) {
-            let dir = mobileDocs.appendingPathComponent("Focal/\(cleanSub)", isDirectory: true)
+        let mobileDocsRoot = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents", isDirectory: true)
+        let focalContainerDocs = mobileDocsRoot
+            .appendingPathComponent("iCloud~com~focal~app/Documents", isDirectory: true)
+        if fm.fileExists(atPath: focalContainerDocs.path) {
+            let dir = focalContainerDocs.appendingPathComponent(cleanSub, isDirectory: true)
+            return ResolvedClipStorageLocation(
+                rootURL: dir,
+                kind: .iCloudUbiquityContainer,
+                displayPath: "iCloud Drive/Focal/\(cleanSub)"
+            )
+        }
+        let cloudDocs = mobileDocsRoot
+            .appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+        if fm.fileExists(atPath: cloudDocs.path) {
+            let dir = cloudDocs.appendingPathComponent("Focal/\(cleanSub)", isDirectory: true)
             return ResolvedClipStorageLocation(
                 rootURL: dir,
                 kind: .iCloudUbiquityContainer,
