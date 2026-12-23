@@ -13,6 +13,7 @@ test-core:
 
 generate:
 	mkdir -p "$(GENERATED_DIR)"
+	swift "$(REPO_ROOT)/ops/release/FocalIcon.swift" "$(GENERATED_DIR)/Focal.xcassets"
 	xcodegen generate --spec "$(REPO_ROOT)/ops/xcodegen/project.yml" --project "$(GENERATED_DIR)"
 
 verify: lint test-core generate
