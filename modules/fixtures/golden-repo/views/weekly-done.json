@@ -1,0 +1,22 @@
+{
+  "columns" : [
+    "status",
+    "title",
+    "due",
+    "est",
+    "act",
+    "project"
+  ],
+  "filter" : {
+    "includePrivate" : true,
+    "statuses" : [
+      "done"
+    ]
+  },
+  "groupBy" : "section",
+  "id" : "weekly-done",
+  "schemaVersion" : 1,
+  "showLeafRollup" : true,
+  "sortBy" : "due",
+  "title" : "Weekly Done"
+}

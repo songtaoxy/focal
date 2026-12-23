@@ -1,0 +1,23 @@
+{
+  "columns" : [
+    "status",
+    "title",
+    "priority",
+    "tags",
+    "due",
+    "project"
+  ],
+  "filter" : {
+    "includePrivate" : true,
+    "projectPathPrefix" : "inbox",
+    "statuses" : [
+      "todo"
+    ]
+  },
+  "groupBy" : "project",
+  "id" : "inbox-triage",
+  "schemaVersion" : 1,
+  "showLeafRollup" : false,
+  "sortBy" : "lineOrder",
+  "title" : "Inbox Triage"
+}

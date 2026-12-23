@@ -1,0 +1,22 @@
+{
+  "columns" : [
+    "status",
+    "title",
+    "priority",
+    "due",
+    "project",
+    "section"
+  ],
+  "filter" : {
+    "includePrivate" : true,
+    "statuses" : [
+      "blocked"
+    ]
+  },
+  "groupBy" : "project",
+  "id" : "blocked-radar",
+  "schemaVersion" : 1,
+  "showLeafRollup" : true,
+  "sortBy" : "priority",
+  "title" : "Blocked Radar"
+}
