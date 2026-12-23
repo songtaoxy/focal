@@ -94,6 +94,9 @@ cp "${BUILD_ROOT}/FocalMac" "$APP_BIN"
 chmod +x "$APP_BIN"
 
 echo "[4/4] Assembling and ad-hoc signing FocalMac.app..."
+mkdir -p "${APP_DIR}/Contents/Resources"
+swift "${REPO_ROOT}/ops/release/FocalIcon.swift" "${BUILD_ROOT}/Focal.iconset"
+iconutil -c icns "${BUILD_ROOT}/Focal.iconset" -o "${APP_DIR}/Contents/Resources/Focal.icns"
 cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -105,6 +108,8 @@ cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
   <string>Focal</string>
   <key>CFBundleExecutable</key>
   <string>FocalMac</string>
+  <key>CFBundleIconFile</key>
+  <string>Focal.icns</string>
   <key>CFBundleIdentifier</key>
   <string>com.focal.app.FocalMac</string>
   <key>CFBundleInfoDictionaryVersion</key>

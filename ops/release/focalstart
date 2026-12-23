@@ -31,7 +31,7 @@ for arg in "$@"; do
     -h|--help)
       cat <<'EOF'
 Usage: focalstart [options]
-  (default)       Kill existing FocalMac process, build if missing, and open FocalMac.app
+  (default)       Kill existing FocalMac process, rebuild if the app or icon is missing or the icon has changed, and open FocalMac.app
   -b, --build     Force rebuild via Command Line Tools before starting
   -r, --release   Use release configuration when building
   -s, --stop      Stop existing FocalMac process without restarting
@@ -67,7 +67,8 @@ if [ "$STOP_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-if [ "$FORCE_BUILD" -eq 1 ] || [ ! -d "$APP_DIR" ]; then
+APP_ICON="${APP_DIR}/Contents/Resources/Focal.icns"
+if [ "$FORCE_BUILD" -eq 1 ] || [ ! -s "$APP_ICON" ] || [ "${SCRIPT_DIR}/FocalIcon.swift" -nt "$APP_ICON" ]; then
   bash "${SCRIPT_DIR}/build_mac_app_clt.sh" "$CONFIG"
 fi
 

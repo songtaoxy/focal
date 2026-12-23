@@ -31,12 +31,15 @@ targets:
     sources:
       - path: ../../modules/apps/mac
       - path: ../../modules/apps/shared
+      - path: ../.generated/Focal.xcassets
+        buildPhase: resources
     dependencies:
       - target: FocalCore_macOS
       - target: FocalDesign_macOS
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_NAME: FocalMac
 
   FocaliOS:
@@ -45,12 +48,15 @@ targets:
     sources:
       - path: ../../modules/apps/ios
       - path: ../../modules/apps/shared
+      - path: ../.generated/Focal.xcassets
+        buildPhase: resources
     dependencies:
       - target: FocalCore_iOS
       - target: FocalDesign_iOS
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_NAME: FocaliOS
 
 schemes:
