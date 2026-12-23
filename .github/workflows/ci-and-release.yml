@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   quality-gate:
@@ -14,8 +15,11 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Run M0 Quality Gate
+        id: m0
         run: bash ops/ci/run_quality_gate.sh
       - name: Build FocalMac.app
+        id: build-mac
+        if: steps.m0.outcome == 'success'
         run: |
           xcodebuild \
             -project ops/.generated/Focal.xcodeproj \
@@ -25,7 +29,23 @@ jobs:
             -derivedDataPath ops/.generated/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Build FocaliOS.app (Device Unsigned)
+        id: build-ios-device
+        if: steps.m0.outcome == 'success'
+        run: |
+          xcodebuild \
+            -project ops/.generated/Focal.xcodeproj \
+            -scheme FocaliOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ops/.generated/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
       - name: Build FocaliOS.app (Simulator)
+        id: build-ios-sim
+        if: steps.m0.outcome == 'success'
         run: |
           xcodebuild \
             -project ops/.generated/Focal.xcodeproj \
@@ -36,20 +56,41 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
       - name: Package App Artifacts
+        if: steps.m0.outcome == 'success'
         run: |
           mkdir -p ops/.generated/artifacts
-          ditto -c -k --sequesterRsrc --keepParent \
-            ops/.generated/DerivedData/Build/Products/Release/FocalMac.app \
-            ops/.generated/artifacts/FocalMac.app.zip
-          ditto -c -k --sequesterRsrc --keepParent \
-            ops/.generated/DerivedData/Build/Products/Release-iphonesimulator/FocaliOS.app \
-            ops/.generated/artifacts/FocaliOS-simulator.app.zip
+          if [ -d ops/.generated/DerivedData/Build/Products/Release/FocalMac.app ]; then
+            ditto -c -k --sequesterRsrc --keepParent \
+              ops/.generated/DerivedData/Build/Products/Release/FocalMac.app \
+              ops/.generated/artifacts/FocalMac.app.zip
+          fi
+          if [ -d ops/.generated/DerivedData/Build/Products/Release-iphoneos/FocaliOS.app ]; then
+            rm -rf ops/.generated/artifacts/ipa-stage
+            mkdir -p ops/.generated/artifacts/ipa-stage/Payload
+            cp -R ops/.generated/DerivedData/Build/Products/Release-iphoneos/FocaliOS.app \
+              ops/.generated/artifacts/ipa-stage/Payload/FocaliOS.app
+            (cd ops/.generated/artifacts/ipa-stage && zip -r -y ../FocaliOS-unsigned.ipa Payload)
+            rm -rf ops/.generated/artifacts/ipa-stage
+          fi
+          if [ -d ops/.generated/DerivedData/Build/Products/Release-iphonesimulator/FocaliOS.app ]; then
+            ditto -c -k --sequesterRsrc --keepParent \
+              ops/.generated/DerivedData/Build/Products/Release-iphonesimulator/FocaliOS.app \
+              ops/.generated/artifacts/FocaliOS-simulator.app.zip
+          fi
       - name: Upload FocalMac Artifact
+        if: steps.build-mac.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: FocalMac-app
           path: ops/.generated/artifacts/FocalMac.app.zip
+      - name: Upload FocaliOS Unsigned IPA Artifact
+        if: steps.build-ios-device.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocaliOS-unsigned-ipa
+          path: ops/.generated/artifacts/FocaliOS-unsigned.ipa
       - name: Upload FocaliOS Simulator Artifact
+        if: steps.build-ios-sim.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: FocaliOS-simulator-app
