@@ -159,11 +159,12 @@ public actor iOSVoiceCaptureAdapter: SpeechTranscriptionPort {
         activeRequest = request
 
         activeTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let adapter = self else { return }
             if let text = result?.bestTranscription.formattedString {
-                Task { await self?.updateTranscript(text, onPartial: onPartial) }
+                Task { await adapter.updateTranscript(text, onPartial: onPartial) }
             }
             if error != nil {
-                Task { await self?.cancelCapture() }
+                Task { await adapter.cancelCapture() }
             }
         }
 
