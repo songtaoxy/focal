@@ -53,7 +53,7 @@ enum ArchiveDryRunScanner {
             var scannedCount = 0
             var months = Set<String>()
 
-            for case let fileURL as URL in enumerator {
+            while let fileURL = enumerator.nextObject() as? URL {
                 guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
                       values.isRegularFile == true,
                       fileURL.pathExtension.lowercased() == "md" else { continue }

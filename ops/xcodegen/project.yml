@@ -78,6 +78,8 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: Focal 需要访问麦克风以支持语音快速捕获与端云混合转写。
+        NSSpeechRecognitionUsageDescription: Focal 需要语音识别权限以在本地生成任务草稿原文。
         NSUbiquitousContainers:
           iCloud.com.focal.app:
             NSUbiquitousContainerIsDocumentScopePublic: true
