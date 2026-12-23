@@ -1,32 +1,44 @@
 #if os(iOS)
+import AppIntents
 import FocalDesign
 import SwiftUI
 
-/// iOS application entrypoint injecting `AppCoordinator`, deep links, and pasteboard wake probe.
+/// iOS application entrypoint injecting `AppCoordinator`, deep links, pasteboard wake probe,
+/// and the floating Clipboard-to-iCloud-Markdown capsule controller.
 @main
 struct FocaliOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var coordinator = AppCoordinator()
     @StateObject private var wakeDetector = PasteboardWakeDetector()
+    @StateObject private var clipController = iOSClipCapsuleController()
 
     var body: some Scene {
         WindowGroup {
-            iOSFocusListView(coordinator: coordinator, wakeDetector: wakeDetector)
-                .onOpenURL { url in
-                    Task {
-                        await coordinator.handleDeepLink(url)
-                    }
+            iOSFocusListView(
+                coordinator: coordinator,
+                wakeDetector: wakeDetector,
+                clipController: clipController
+            )
+            .onOpenURL { url in
+                Task {
+                    await coordinator.handleDeepLink(url)
                 }
-                .onAppear {
+            }
+            .onAppear {
+                FocalHaptics.prepare()
+                FocalAppShortcuts.updateAppShortcutParameters()
+                if let signal = wakeDetector.probe() {
+                    clipController.handleWakeSignal(signal)
+                }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
                     FocalHaptics.prepare()
-                    _ = wakeDetector.probe()
-                }
-                .onChange(of: scenePhase) { _, newPhase in
-                    if newPhase == .active {
-                        FocalHaptics.prepare()
-                        _ = wakeDetector.probe()
+                    if let signal = wakeDetector.probe() {
+                        clipController.handleWakeSignal(signal)
                     }
                 }
+            }
         }
     }
 }

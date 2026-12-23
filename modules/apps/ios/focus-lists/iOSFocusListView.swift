@@ -4,10 +4,12 @@ import FocalDesign
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// iOS MVP focus list shell supporting preset chips, five-state glyph taps, and haptics.
+/// iOS MVP focus list shell supporting preset chips, five-state glyph taps, haptics,
+/// and the floating Clipboard-to-iCloud-Markdown capsule overlay.
 struct iOSFocusListView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var wakeDetector: PasteboardWakeDetector
+    @ObservedObject var clipController: iOSClipCapsuleController
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedPresetID: String = ViewSpec.defaultTodayFocus.id
@@ -23,26 +25,6 @@ struct iOSFocusListView: View {
                             selection: $selectedPresetID
                         ) { newID in
                             Task { await coordinator.selectView(id: newID) }
-                        }
-                    }
-
-                    if wakeDetector.pendingSignal != nil {
-                        SurfaceCard(tier: .tier2, padding: 10) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "doc.on.clipboard")
-                                    .foregroundStyle(FocalColorPalette.accent.color)
-                                Text("检测到剪贴板有文本可快速捕获")
-                                    .font(FocalTypography.caption)
-                                    .foregroundStyle(FocalColorPalette.primaryText.color)
-                                Spacer()
-                                Button("忽略") {
-                                    FocalHaptics.playSelectionTick()
-                                    wakeDetector.acknowledge()
-                                }
-                                .font(FocalTypography.caption)
-                                .buttonStyle(.plain)
-                                .foregroundStyle(FocalColorPalette.secondaryText.color)
-                            }
                         }
                     }
 
@@ -70,6 +52,7 @@ struct iOSFocusListView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .padding(.bottom, 76)
             }
             .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
             .navigationTitle(coordinator.selectedViewSpec?.title ?? "Focal")
@@ -85,6 +68,14 @@ struct iOSFocusListView: View {
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        FocalHaptics.play(.softImpact)
+                        Task { await clipController.openComposerFromClipboard(wakeDetector: wakeDetector) }
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                    }
+                    .accessibilityLabel("摘录剪贴板为 iCloud Markdown")
+
                     Button {
                         FocalHaptics.play(.softImpact)
                         Task { await coordinator.undo() }
@@ -121,6 +112,11 @@ struct iOSFocusListView: View {
                 }
             }
             .iosHybridVoiceOverlay(coordinator: coordinator)
+            .iosClipCapsuleOverlay(
+                coordinator: coordinator,
+                wakeDetector: wakeDetector,
+                clipController: clipController
+            )
         }
     }
 
@@ -130,17 +126,28 @@ struct iOSFocusListView: View {
                 Text("尚未打开仓库")
                     .font(FocalTypography.sectionHeader)
                     .foregroundStyle(FocalColorPalette.primaryText.color)
-                Text("请选择一个本地 Focal Markdown 仓库目录以同步 Focus Lists。")
+                Text("请选择一个本地或 iCloud Drive 中的 Focal Markdown 仓库目录以同步 Focus Lists；剪贴板摘录（右上角图标或底部自动胶囊）可直接独立存入 iCloud。")
                     .font(FocalTypography.caption)
                     .foregroundStyle(FocalColorPalette.secondaryText.color)
-                Button {
-                    FocalHaptics.playSelectionTick()
-                    isImportingRepo = true
-                } label: {
-                    Label("选择仓库目录", systemImage: "folder")
-                        .font(FocalTypography.bodyMedium)
+                HStack(spacing: 10) {
+                    Button {
+                        FocalHaptics.playSelectionTick()
+                        isImportingRepo = true
+                    } label: {
+                        Label("选择仓库目录", systemImage: "folder")
+                            .font(FocalTypography.bodyMedium)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        FocalHaptics.play(.softImpact)
+                        Task { await clipController.openComposerFromClipboard(wakeDetector: wakeDetector) }
+                    } label: {
+                        Label("摘录剪贴板", systemImage: "doc.on.clipboard")
+                            .font(FocalTypography.bodyMedium)
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.borderedProminent)
             }
         }
     }
