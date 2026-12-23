@@ -17,7 +17,15 @@ public final class ClipShareViewController: UIViewController {
 
         let host = UIHostingController(
             rootView: ClipShareComposerView(
-                loadPayload: { await extractedTask.value },
+                loadPayload: {
+                    let payload = await extractedTask.value
+                    return (
+                        markdown: payload.markdown,
+                        plain: payload.plain,
+                        url: payload.url,
+                        title: payload.title
+                    )
+                },
                 onComplete: { [weak self] in
                     self?.extensionContext?.completeRequest(returningItems: nil)
                 },
