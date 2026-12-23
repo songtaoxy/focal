@@ -42,6 +42,21 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_NAME: FocalMac
 
+  FocalClipShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ../../modules/apps/extensions/clip-share
+      - path: ../../modules/apps/shared/clip
+    dependencies:
+      - target: FocalCore_iOS
+    settings:
+      base:
+        INFOPLIST_FILE: ../config/ClipShareExtension-Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.focal.app.FocaliOS.ClipShareExtension
+        PRODUCT_NAME: FocalClipShareExtension
+        SKIP_INSTALL: YES
+
   FocaliOS:
     type: application
     platform: iOS
@@ -53,10 +68,29 @@ targets:
     dependencies:
       - target: FocalCore_iOS
       - target: FocalDesign_iOS
+      - target: FocalClipShareExtension
+        embed: true
+    info:
+      path: ../.generated/FocaliOS-Info.plist
+      properties:
+        CFBundleDisplayName: Focal
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSSupportsLiveActivities: true
+        NSUbiquitousContainers:
+          iCloud.com.focal.app:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Focal
+            NSUbiquitousContainerSupportedFolderLevels: Any
+        CFBundleURLTypes:
+          - CFBundleURLName: com.focal.app.deeplink
+            CFBundleURLSchemes:
+              - focal
     settings:
       base:
-        GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_BUNDLE_IDENTIFIER: com.focal.app.FocaliOS
         PRODUCT_NAME: FocaliOS
 
 schemes:
@@ -73,6 +107,7 @@ schemes:
     build:
       targets:
         FocaliOS: all
+        FocalClipShareExtension: all
     run:
       config: Debug
     archive:
