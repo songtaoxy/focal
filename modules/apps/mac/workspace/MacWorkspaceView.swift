@@ -82,6 +82,7 @@ struct MacWorkspaceView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     sidebarSection("概览") {
                         AnalyticsSidebarRow(coordinator: coordinator)
+                        ClipVaultSidebarRow(coordinator: coordinator)
                     }
                     sidebarSection("视图预设") {
                         ForEach(coordinator.viewPresets, id: \.id) { spec in
@@ -130,7 +131,7 @@ struct MacWorkspaceView: View {
     }
 
     private func presetRow(for spec: ViewSpec) -> some View {
-        let isSelected = !coordinator.isAnalyticsSelected && coordinator.selectedViewSpec?.id == spec.id
+        let isSelected = !coordinator.isAnalyticsSelected && !coordinator.isClipVaultSelected && coordinator.selectedViewSpec?.id == spec.id
         return Button { Task { await coordinator.selectView(spec) } } label: {
                 HStack {
                     Text(spec.title)
@@ -159,7 +160,9 @@ struct MacWorkspaceView: View {
                 Divider()
             }
 
-            if coordinator.isAnalyticsSelected {
+            if coordinator.isClipVaultSelected {
+                ClipVaultView(coordinator: coordinator)
+            } else if coordinator.isAnalyticsSelected {
                 WorkspaceAnalyticsView(coordinator: coordinator)
             } else if activeTasks.isEmpty {
                 MacEmptyTasksCard(coordinator: coordinator)
@@ -239,6 +242,7 @@ struct MacWorkspaceView: View {
     }
 
     private var activeTitle: String {
+        if coordinator.isClipVaultSelected { return "iCloud 摘录" }
         if coordinator.isAnalyticsSelected { return "统计概览" }
         if let results = coordinator.searchResults {
             let base = "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"

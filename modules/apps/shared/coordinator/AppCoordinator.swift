@@ -14,6 +14,13 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var snapshot: TaskGridSnapshot?
     @Published public internal(set) var analyticsReport: WorkspaceAnalyticsReport?
     @Published public internal(set) var isAnalyticsSelected: Bool = false
+    @Published public internal(set) var isClipVaultSelected: Bool = false
+    @Published public internal(set) var clipVaultLocation: ResolvedClipStorageLocation?
+    @Published public internal(set) var clipVaultItems: [ClipVaultItem] = []
+    @Published public internal(set) var clipVaultPendingCount: Int = 0
+    @Published public internal(set) var clipVaultLoading: Bool = false
+    @Published public internal(set) var clipVaultLastConvertedAnchor: AnchorID?
+    @Published public internal(set) var clipVaultLastConvertedTitle: String?
     @Published public internal(set) var searchResults: [TaskNode]?
     @Published public internal(set) var activeSearchQuery: String = ""
     @Published public internal(set) var includePrivate: Bool = true
@@ -77,6 +84,7 @@ public final class AppCoordinator: ObservableObject {
             selectedViewSpec = resolvePreferredView(from: opened.openResult.viewSpecs)
             await refreshActiveView()
             await refreshUndoState()
+            await refreshClipVault()
         } catch {
             presentError(error)
         }
@@ -87,13 +95,13 @@ public final class AppCoordinator: ObservableObject {
     public func closeActiveSpace() async {
         if let session = activeSession { await session.close() }
         activeSession = nil; activeSpace = nil; snapshot = nil
-        analyticsReport = nil; isAnalyticsSelected = false; cachedProjectHierarchy = []; selectedProjectPath = nil
+        analyticsReport = nil; isAnalyticsSelected = false; isClipVaultSelected = false; cachedProjectHierarchy = []; selectedProjectPath = nil
         searchResults = nil; activeSearchQuery = ""
         undoState = .empty; highlightedTaskAnchor = nil
     }
 
     public func selectView(_ spec: ViewSpec) async {
-        isAnalyticsSelected = false; selectedViewSpec = spec
+        isAnalyticsSelected = false; isClipVaultSelected = false; selectedViewSpec = spec
         await refreshActiveView()
     }
 
@@ -180,6 +188,7 @@ public final class AppCoordinator: ObservableObject {
             return
         }
         isAnalyticsSelected = false
+        isClipVaultSelected = false
         guard let session = activeSession else {
             searchResults = []
             return

@@ -10,7 +10,7 @@ public actor ClipVaultService {
 
     private let locationResolver: ClipVaultLocationResolver
     private let suiteName: String?
-    private let overrideRootURL: URL?
+    let overrideRootURL: URL?
 
     public init(
         locationResolver: ClipVaultLocationResolver = ClipVaultLocationResolver(),
