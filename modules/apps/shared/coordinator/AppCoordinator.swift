@@ -22,6 +22,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var errorBannerMessage: String?
     @Published public internal(set) var highlightedTaskAnchor: AnchorID?
     @Published public internal(set) var pendingCaptureDraft: String?
+    @Published public internal(set) var pendingClipRoute: FocalClipRouteRequest?
     @Published public internal(set) var registeredSpaces: [SpaceDescriptor] = []
     @Published public internal(set) var backgroundSpaceChanges: [SpaceRegistryChangeEvent] = []
     @Published public internal(set) var activeTimerAnchor: AnchorID?
@@ -208,31 +209,6 @@ public final class AppCoordinator: ObservableObject {
         return pendingCaptureDraft
     }
 
-    /// Parses and dispatches a `focal://` deep link via `FocalIntentRoutes`.
-    @discardableResult
-    public func handleDeepLink(_ url: URL) async -> Bool {
-        guard let route = FocalIntentRoutes.parse(url) else { return false }
-        switch route {
-        case let .capture(text, _):
-            pendingCaptureDraft = text ?? ""
-            return true
-        case let .view(id):
-            await selectView(id: id)
-            return true
-        case let .task(anchorID, action):
-            highlightedTaskAnchor = anchorID
-            if let mapped = Self.status(for: action) {
-                await toggleTaskStatus(anchorID: anchorID, to: mapped)
-            } else if action == .toggleDone {
-                await toggleTaskStatus(anchorID: anchorID, to: nil)
-            }
-            return true
-        case let .undo(_, redo):
-            if redo { await self.redo() } else { await self.undo() }
-            return true
-        }
-    }
-
     func handleSessionChange(_ event: SpaceSessionChangeEvent) async {
         guard let session = activeSession else { return }
         if event.viewPresetsReloaded {
@@ -257,13 +233,5 @@ public final class AppCoordinator: ObservableObject {
 
     func presentError(_ error: Error) {
         errorBannerMessage = String(describing: error)
-    }
-
-    private static func status(for action: FocalIntentRoute.TaskAction?) -> TaskStatus? {
-        switch action {
-        case .startDoing: return .doing
-        case .block: return .blocked
-        case .open, .toggleDone, .none: return nil
-        }
     }
 }

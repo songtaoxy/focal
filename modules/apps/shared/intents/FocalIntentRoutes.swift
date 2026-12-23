@@ -1,6 +1,29 @@
 import Foundation
 import FocalCore
 
+/// Payload carried by `focal://clip` deep links from Dynamic Island, Shortcuts, Back Tap, or Share Extension.
+public struct FocalClipRouteRequest: Sendable, Equatable, Hashable {
+    public let text: String?
+    public let sourceURL: String?
+    public let title: String?
+    public let sourceApp: String?
+    public let quickSave: Bool
+
+    public init(
+        text: String? = nil,
+        sourceURL: String? = nil,
+        title: String? = nil,
+        sourceApp: String? = nil,
+        quickSave: Bool = false
+    ) {
+        self.text = text
+        self.sourceURL = sourceURL
+        self.title = title
+        self.sourceApp = sourceApp
+        self.quickSave = quickSave
+    }
+}
+
 /// Pure value routes decoded from `focal://` deep links across macOS, iOS, shortcuts, and widgets.
 public enum FocalIntentRoute: Sendable, Equatable, Hashable {
     public enum TaskAction: String, Sendable, Equatable, Hashable {
@@ -11,12 +34,13 @@ public enum FocalIntentRoute: Sendable, Equatable, Hashable {
     }
 
     case capture(text: String?, source: String?)
+    case clip(FocalClipRouteRequest)
     case view(id: String)
     case task(anchorID: AnchorID, action: TaskAction?)
     case undo(scope: String?, redo: Bool)
 }
 
-/// Stateless parser and builder for `focal://` URLs (`capture`, `view`, `task`, `undo`).
+/// Stateless parser and builder for `focal://` URLs (`capture`, `clip`, `view`, `task`, `undo`).
 public enum FocalIntentRoutes: Sendable {
     public static let scheme = "focal"
 
@@ -42,13 +66,23 @@ public enum FocalIntentRoutes: Sendable {
 
         switch host {
         case "capture":
-            let text = nonEmpty(queryMap["text"])
-            let source = nonEmpty(queryMap["source"])
-            return .capture(text: text, source: source)
+            return .capture(text: nonEmpty(queryMap["text"]), source: nonEmpty(queryMap["source"]))
+
+        case "clip":
+            let quickRaw = queryMap["quick"]?.lowercased()
+            let quick = (quickRaw == "1" || quickRaw == "true" || quickRaw == "yes")
+            return .clip(
+                FocalClipRouteRequest(
+                    text: nonEmpty(queryMap["text"]),
+                    sourceURL: nonEmpty(queryMap["url"]),
+                    title: nonEmpty(queryMap["title"]),
+                    sourceApp: nonEmpty(queryMap["app"]),
+                    quickSave: quick
+                )
+            )
 
         case "view":
-            let rawID = nonEmpty(pathSegments.first) ?? nonEmpty(queryMap["id"])
-            guard let viewID = rawID else { return nil }
+            guard let viewID = nonEmpty(pathSegments.first) ?? nonEmpty(queryMap["id"]) else { return nil }
             return .view(id: viewID)
 
         case "task":
@@ -79,12 +113,16 @@ public enum FocalIntentRoutes: Sendable {
         switch route {
         case let .capture(text, source):
             components.host = "capture"
-            if let text, !text.isEmpty {
-                queryItems.append(URLQueryItem(name: "text", value: text))
-            }
-            if let source, !source.isEmpty {
-                queryItems.append(URLQueryItem(name: "source", value: source))
-            }
+            if let text, !text.isEmpty { queryItems.append(URLQueryItem(name: "text", value: text)) }
+            if let source, !source.isEmpty { queryItems.append(URLQueryItem(name: "source", value: source)) }
+
+        case let .clip(req):
+            components.host = "clip"
+            if let text = req.text, !text.isEmpty { queryItems.append(URLQueryItem(name: "text", value: text)) }
+            if let url = req.sourceURL, !url.isEmpty { queryItems.append(URLQueryItem(name: "url", value: url)) }
+            if let title = req.title, !title.isEmpty { queryItems.append(URLQueryItem(name: "title", value: title)) }
+            if let app = req.sourceApp, !app.isEmpty { queryItems.append(URLQueryItem(name: "app", value: app)) }
+            if req.quickSave { queryItems.append(URLQueryItem(name: "quick", value: "1")) }
 
         case let .view(id):
             guard !id.isEmpty else { return nil }
@@ -94,23 +132,15 @@ public enum FocalIntentRoutes: Sendable {
         case let .task(anchorID, action):
             components.host = "task"
             components.path = "/\(anchorID.rawValue)"
-            if let action {
-                queryItems.append(URLQueryItem(name: "action", value: action.rawValue))
-            }
+            if let action { queryItems.append(URLQueryItem(name: "action", value: action.rawValue)) }
 
         case let .undo(scope, redo):
             components.host = "undo"
-            if let scope, !scope.isEmpty {
-                queryItems.append(URLQueryItem(name: "scope", value: scope))
-            }
-            if redo {
-                queryItems.append(URLQueryItem(name: "redo", value: "true"))
-            }
+            if let scope, !scope.isEmpty { queryItems.append(URLQueryItem(name: "scope", value: scope)) }
+            if redo { queryItems.append(URLQueryItem(name: "redo", value: "true")) }
         }
 
-        if !queryItems.isEmpty {
-            components.queryItems = queryItems
-        }
+        if !queryItems.isEmpty { components.queryItems = queryItems }
         return components.url
     }
 
