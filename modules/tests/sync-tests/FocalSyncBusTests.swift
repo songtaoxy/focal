@@ -251,7 +251,11 @@ struct FocalSyncBusTests {
         try Data("b".utf8).write(to: dir.appendingPathComponent("a.md"))
         await watcher.notifyChangeBurst()
 
-        try await Task.sleep(nanoseconds: 200_000_000)
+        for _ in 0..<75 {
+            if !collector.snapshot().isEmpty { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
         let batches = collector.snapshot()
         #expect(batches.count == 1)
         #expect(batches.first == ["a.md", "b.md"])
