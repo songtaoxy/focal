@@ -65,9 +65,15 @@ jobs:
               ops/.generated/artifacts/FocalMac.app.zip
           fi
           if [ -d ops/.generated/DerivedData/Build/Products/Release-iphoneos/FocaliOS.app ]; then
+            IOS_APP="ops/.generated/DerivedData/Build/Products/Release-iphoneos/FocaliOS.app"
+            test -f "$IOS_APP/Info.plist" || { echo "Missing $IOS_APP/Info.plist"; exit 1; }
+            for bundle in "$IOS_APP"/Frameworks/*.framework "$IOS_APP"/PlugIns/*.appex; do
+              [ -d "$bundle" ] || continue
+              test -f "$bundle/Info.plist" || { echo "Missing $bundle/Info.plist"; exit 1; }
+            done
             rm -rf ops/.generated/artifacts/ipa-stage
             mkdir -p ops/.generated/artifacts/ipa-stage/Payload
-            cp -R ops/.generated/DerivedData/Build/Products/Release-iphoneos/FocaliOS.app \
+            cp -R "$IOS_APP" \
               ops/.generated/artifacts/ipa-stage/Payload/FocaliOS.app
             (cd ops/.generated/artifacts/ipa-stage && zip -r -y ../FocaliOS-unsigned.ipa Payload)
             rm -rf ops/.generated/artifacts/ipa-stage
