@@ -24,6 +24,10 @@ make -C ops verify         # 串行执行以上全部质量门禁
 make -C ops build-mac-clt  # 零 Xcode 编译打包 FocalMac.app（可传 CONFIG=release）
 make -C ops build-mac      # 需完整 Xcode：构建 Release 版 FocalMac.app
 make -C ops build-ios      # 需完整 Xcode：构建 Release 版 FocaliOS 模拟器包
-make -C ops install-cli    # 安装 focalstart 快捷命令至 ~/.local/bin/focalstart
-focalstart                 # 杀掉已有 FocalMac 进程并重启应用（支持 -b/-r/-s）
+make -C ops install-cli    # 安装 focal/focalbuild/focalstart/focalstop/focalclean 至 ~/.local/bin
+focal                    # 查看状态与命令清单
+focalbuild               # 门禁 -> 停止旧进程 -> CLT 编译 -> 启动（支持 -r/--release、--no-open）
+focalstart               # 杀掉已有 FocalMac 进程并重启应用（支持 -b/-r/-s）
+focalstop                # 优雅停止 FocalMac 进程（3s 超时升级 SIGKILL）
+focalclean --dry-run     # 预览分级清理报告与手动待办（去掉 --dry-run 实际清理）
 ```

@@ -3,7 +3,7 @@ GENERATED_DIR := $(REPO_ROOT)/ops/.generated
 CONFIG ?= debug
 CLI_BIN_DIR ?= $(HOME)/.local/bin
 
-.PHONY: lint test-core generate verify build-mac-clt build-mac build-ios start install-cli clean-generated
+.PHONY: lint test-core generate verify build-mac-clt build-mac build-ios build start stop clean install-cli clean-generated
 
 lint:
 	python3 "$(REPO_ROOT)/tools/lint/verify_architecture.py"
@@ -41,13 +41,20 @@ build-ios: generate
 		CODE_SIGNING_ALLOWED=NO \
 		build
 
+build:
+	bash "$(REPO_ROOT)/ops/scripts/app-ctl.sh" build
+
 start:
-	bash "$(REPO_ROOT)/ops/release/focalstart"
+	bash "$(REPO_ROOT)/ops/scripts/app-ctl.sh" start
+
+stop:
+	bash "$(REPO_ROOT)/ops/scripts/app-ctl.sh" stop
+
+clean:
+	bash "$(REPO_ROOT)/ops/scripts/app-ctl.sh" clean
 
 install-cli:
-	mkdir -p "$(CLI_BIN_DIR)"
-	ln -sf "$(REPO_ROOT)/ops/release/focalstart" "$(CLI_BIN_DIR)/focalstart"
-	@echo "Installed: $(CLI_BIN_DIR)/focalstart -> $(REPO_ROOT)/ops/release/focalstart"
+	bash "$(REPO_ROOT)/ops/scripts/install-cli.sh"
 
 clean-generated:
 	rm -rf "$(GENERATED_DIR)"
