@@ -16,6 +16,9 @@ targets:
     platform: [macOS, iOS]
     sources:
       - path: ../../modules/core
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
 
   FocalDesign:
     type: framework
@@ -24,6 +27,9 @@ targets:
       - path: ../../modules/design
     dependencies:
       - target: FocalCore_${platform}
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
 
   FocalMac:
     type: application
@@ -74,6 +80,8 @@ targets:
       path: ../.generated/FocaliOS-Info.plist
       properties:
         CFBundleDisplayName: Focal
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
