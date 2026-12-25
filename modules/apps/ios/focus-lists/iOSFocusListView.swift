@@ -12,6 +12,8 @@ struct iOSFocusListView: View {
     @ObservedObject var clipController: iOSClipCapsuleController
     @Environment(\.colorScheme) private var colorScheme
 
+    private static let analyticsChipID = "__analytics__"
+
     @State private var selectedPresetID: String = ViewSpec.defaultTodayFocus.id
     @State private var isImportingRepo = false
 
@@ -24,7 +26,11 @@ struct iOSFocusListView: View {
                             items: presetChipItems,
                             selection: $selectedPresetID
                         ) { newID in
-                            Task { await coordinator.selectView(id: newID) }
+                            if newID == Self.analyticsChipID {
+                                Task { await coordinator.selectAnalytics() }
+                            } else {
+                                Task { await coordinator.selectView(id: newID) }
+                            }
                         }
                     }
 
@@ -46,8 +52,10 @@ struct iOSFocusListView: View {
 
                     if coordinator.activeSpace == nil {
                         emptyStateCard
+                    } else if coordinator.isAnalyticsSelected {
+                        iOSWorkspaceAnalyticsView(coordinator: coordinator)
                     } else {
-                        activeTaskContent
+                        iOSFocusTaskListSection(coordinator: coordinator)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -55,9 +63,9 @@ struct iOSFocusListView: View {
                 .padding(.bottom, 76)
             }
             .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
-            .navigationTitle(coordinator.selectedViewSpec?.title ?? "Focal")
+            .navigationTitle(navigationTitleText)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Button {
                         FocalHaptics.playSelectionTick()
                         Task { await coordinator.setIncludePrivate(!coordinator.includePrivate) }
@@ -65,9 +73,39 @@ struct iOSFocusListView: View {
                         Image(systemName: coordinator.includePrivate ? "lock.open" : "lock.fill")
                     }
                     .accessibilityLabel(coordinator.includePrivate ? "隐藏私密任务" : "显示私密任务")
+
+                    if coordinator.activeSpace != nil {
+                        Menu {
+                            Button {
+                                FocalHaptics.playSelectionTick()
+                                isImportingRepo = true
+                            } label: {
+                                Label("切换仓库目录", systemImage: "folder")
+                            }
+                            Button {
+                                FocalHaptics.playSelectionTick()
+                                Task { await coordinator.refreshWorkspaceOnForeground() }
+                            } label: {
+                                Label("刷新仓库索引", systemImage: "arrow.clockwise")
+                            }
+                        } label: {
+                            Image(systemName: "folder.badge.gearshape")
+                        }
+                        .accessibilityLabel("仓库管理")
+                    }
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if coordinator.activeSpace != nil {
+                        Button {
+                            FocalHaptics.play(.softImpact)
+                            coordinator.presentCreateTask()
+                        } label: {
+                            Image(systemName: "plus.circle.fill")
+                        }
+                        .accessibilityLabel("新建任务")
+                    }
+
                     Button {
                         FocalHaptics.play(.softImpact)
                         Task { await clipController.openComposerFromClipboard(wakeDetector: wakeDetector) }
@@ -76,21 +114,35 @@ struct iOSFocusListView: View {
                     }
                     .accessibilityLabel("摘录剪贴板为 iCloud Markdown")
 
-                    Button {
-                        FocalHaptics.play(.softImpact)
-                        Task { await coordinator.undo() }
-                    } label: {
-                        Image(systemName: "arrow.uturn.backward")
-                    }
-                    .disabled(!coordinator.canUndo)
+                    Menu {
+                        if coordinator.activeSpace != nil {
+                            Button {
+                                FocalHaptics.playSelectionTick()
+                                selectedPresetID = Self.analyticsChipID
+                                Task { await coordinator.selectAnalytics() }
+                            } label: {
+                                Label("统计概览", systemImage: "chart.bar.xaxis")
+                            }
+                        }
+                        Button {
+                            FocalHaptics.play(.softImpact)
+                            Task { await coordinator.undo() }
+                        } label: {
+                            Label("撤销", systemImage: "arrow.uturn.backward")
+                        }
+                        .disabled(!coordinator.canUndo)
 
-                    Button {
-                        FocalHaptics.play(.softImpact)
-                        Task { await coordinator.redo() }
+                        Button {
+                            FocalHaptics.play(.softImpact)
+                            Task { await coordinator.redo() }
+                        } label: {
+                            Label("重做", systemImage: "arrow.uturn.forward")
+                        }
+                        .disabled(!coordinator.canRedo)
                     } label: {
-                        Image(systemName: "arrow.uturn.forward")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    .disabled(!coordinator.canRedo)
+                    .accessibilityLabel("更多操作")
                 }
             }
             .fileImporter(
@@ -101,13 +153,31 @@ struct iOSFocusListView: View {
                 guard case .success(let urls) = result, let folderURL = urls.first else { return }
                 openFolder(folderURL)
             }
+            .sheet(isPresented: $coordinator.isCreateTaskPresented) {
+                iOSNewTaskSheet(coordinator: coordinator)
+            }
             .onChange(of: coordinator.selectedViewSpec?.id) { _, newID in
-                if let newID, selectedPresetID != newID {
+                if !coordinator.isAnalyticsSelected, let newID, selectedPresetID != newID {
                     selectedPresetID = newID
                 }
             }
+            .onChange(of: coordinator.isAnalyticsSelected) { _, isAnalytics in
+                if isAnalytics {
+                    selectedPresetID = Self.analyticsChipID
+                } else if let id = coordinator.selectedViewSpec?.id {
+                    selectedPresetID = id
+                }
+            }
+            .onChange(of: coordinator.pendingCaptureDraft) { _, draft in
+                guard let draft, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                if coordinator.activeSpace != nil && !coordinator.isCreateTaskPresented {
+                    coordinator.presentCreateTask(inProject: "inbox")
+                }
+            }
             .onAppear {
-                if let id = coordinator.selectedViewSpec?.id {
+                if coordinator.isAnalyticsSelected {
+                    selectedPresetID = Self.analyticsChipID
+                } else if let id = coordinator.selectedViewSpec?.id {
                     selectedPresetID = id
                 }
             }
@@ -152,101 +222,24 @@ struct iOSFocusListView: View {
         }
     }
 
-    @ViewBuilder
-    private var activeTaskContent: some View {
-        if let snapshot = coordinator.snapshot,
-           coordinator.selectedViewSpec?.showLeafRollup != false {
-            SurfaceCard(tier: .tier1, padding: 14) {
-                LeafRollupBar(
-                    estimatedMinutes: snapshot.totalRollup.estimatedMinutesSum,
-                    actualMinutes: snapshot.totalRollup.actualMinutesSum,
-                    completedCount: snapshot.totalRollup.doneLeafCount,
-                    totalCount: snapshot.totalRollup.leafCount,
-                    label: "专注汇总"
-                )
-            }
-        }
-
-        let allTasks = coordinator.snapshot?.tasks ?? []
-        iOSProjectTreeSection(
-            coordinator: coordinator,
-            nodes: coordinator.projectHierarchy(for: allTasks)
-        )
-        let tasks = coordinator.filteredTasksBySelectedProject(allTasks)
-        if tasks.isEmpty {
-            SurfaceCard(tier: .tier1, padding: 18) {
-                Text("当前视图暂无任务。")
-                    .font(FocalTypography.body)
-                    .foregroundStyle(FocalColorPalette.secondaryText.color)
-            }
-        } else {
-            SurfaceCard(tier: .tier1, padding: 12) {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(tasks) { task in
-                        let isHighlighted = coordinator.highlightedTaskAnchor == task.anchorID
-                        HStack(spacing: 10) {
-                            TaskStatusGlyph(status: task.status, size: 20) { nextStatus in
-                                Task {
-                                    await coordinator.toggleTaskStatus(anchorID: task.anchorID, to: nextStatus)
-                                }
-                            }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(task.title)
-                                    .font(FocalTypography.body)
-                                    .foregroundStyle(
-                                        task.status == .done || task.status == .canceled
-                                            ? FocalColorPalette.tertiaryText.color
-                                            : FocalColorPalette.primaryText.color
-                                    )
-                                    .strikethrough(task.status == .done || task.status == .canceled)
-                                if let priority = task.meta.priority {
-                                    BorderlessPill.priority(priority)
-                                }
-                            }
-                            Spacer(minLength: 4)
-                            if task.meta.isPrivate {
-                                BorderlessPill.tag("#private")
-                            }
-                        }
-                        .padding(6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(
-                                    isHighlighted
-                                        ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.18 : 0.12)
-                                        : Color.clear
-                                )
-                        )
-                    }
-                }
-            }
-        }
+    private var navigationTitleText: String {
+        if coordinator.isAnalyticsSelected { return "统计概览" }
+        return coordinator.selectedViewSpec?.title ?? "Focal"
     }
 
     private var presetChipItems: [FilterChipItem<String>] {
-        coordinator.viewPresets.map { spec in
+        var items = coordinator.viewPresets.map { spec in
             FilterChipItem(id: spec.id, title: spec.title)
         }
+        if coordinator.activeSpace != nil {
+            items.append(FilterChipItem(id: Self.analyticsChipID, title: "统计概览"))
+        }
+        return items
     }
 
     private func openFolder(_ url: URL) {
-        let _ = url.startAccessingSecurityScopedResource()
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let safeID = url.lastPathComponent.lowercased()
-            .replacingOccurrences(of: " ", with: "-")
-        let busURL = base
-            .appendingPathComponent("Focal/sync-buses", isDirectory: true)
-            .appendingPathComponent(safeID.isEmpty ? "ios-space" : safeID, isDirectory: true)
-        let space = SpaceDescriptor(
-            id: safeID.isEmpty ? "ios-space" : safeID,
-            name: url.lastPathComponent,
-            repoPath: url.standardizedFileURL.path,
-            syncBusPath: busURL.path,
-            isDefault: true
-        )
         Task {
-            await coordinator.openSpace(space)
+            await coordinator.openAndRememberFolder(url)
         }
     }
 }

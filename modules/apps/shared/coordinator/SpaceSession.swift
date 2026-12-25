@@ -88,8 +88,8 @@ public actor SpaceSession {
         debounceNanoseconds: UInt64 = 50_000_000
     ) throws {
         self.space = space
-        let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
-        let busURL = URL(fileURLWithPath: space.syncBusPath, isDirectory: true).standardizedFileURL
+        let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let busURL = URL(fileURLWithPath: space.syncBusPath, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
         let resolvedDB = databaseURL ?? Self.defaultDatabaseURL(for: space.id)
         try FileManager.default.createDirectory(
             at: resolvedDB.deletingLastPathComponent(),
@@ -129,9 +129,20 @@ public actor SpaceSession {
         await bindUndoReindexHandler()
         let presetResult = reloadViewPresets()
         let indexedCount = try await reindexAll()
+        #if os(iOS)
+        do {
+            try await watcher.start { [weak self] changed in
+                await self?.handleWatcherChanges(changed)
+            }
+        } catch {
+            // iOS File Provider / iCloud Drive folders may reject O_EVTONLY watching;
+            // degrade gracefully and rely on foreground reindexAll().
+        }
+        #else
         try await watcher.start { [weak self] changed in
             await self?.handleWatcherChanges(changed)
         }
+        #endif
         isOpened = true
         return SpaceOpenResult(
             viewSpecs: presetResult.specs,

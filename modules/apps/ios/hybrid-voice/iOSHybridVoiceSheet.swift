@@ -19,6 +19,7 @@ struct iOSHybridVoiceSheet: View {
     @State private var showRawTranscript = false
     @State private var privacyWarningTriggered = false
     @State private var lastDuration: Double = 0
+    @State private var savedTaskNotice: String?
     @State private var voiceCoordinator: HybridVoiceCoordinator
     private let adapter: iOSVoiceCaptureAdapter
 
@@ -113,6 +114,15 @@ struct iOSHybridVoiceSheet: View {
                     tint: result.circuitBreakerSkipped ? FocalColorPalette.privateFence.color : FocalColorPalette.statusDone.color
                 )
                 Text(result.mergedTranscript).font(FocalTypography.bodyMedium).foregroundStyle(FocalColorPalette.primaryText.color)
+                if let savedTaskNotice {
+                    Text(savedTaskNotice)
+                        .font(FocalTypography.caption)
+                        .foregroundStyle(
+                            coordinator.activeSpace != nil
+                                ? FocalColorPalette.statusDone.color
+                                : FocalColorPalette.priorityP1.color
+                        )
+                }
                 DisclosureGroup("查看本地原文 (rawTranscript)", isExpanded: $showRawTranscript) {
                     Text(result.rawTranscript.isEmpty ? "（无本地原文）" : result.rawTranscript)
                         .font(FocalTypography.caption).foregroundStyle(FocalColorPalette.secondaryText.color).padding(.top, 4)
@@ -226,7 +236,12 @@ struct iOSHybridVoiceSheet: View {
         let result = await voiceCoordinator.finalizeCapture(rawTranscript: trimmed, audioData: audioData, tags: detectedPrivacyMarkers, isPrivate: hasPrivacyFence)
         withAnimation(FocalSprings.snappy) { captureState = .completed(result); liveTranscript = result.mergedTranscript }
         FocalHaptics.play(.statusDone)
-        if let url = FocalIntentRoutes.url(for: .capture(text: result.mergedTranscript, source: "ios-voice")) { _ = await coordinator.handleDeepLink(url) }
+        savedTaskNotice = await iOSVoiceInboxDispatcher.dispatch(
+            result: result,
+            fallbackTranscript: trimmed,
+            privacyMarkers: detectedPrivacyMarkers,
+            coordinator: coordinator
+        )
         onSubmitted?(result)
     }
 }

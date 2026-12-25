@@ -30,12 +30,18 @@ struct FocaliOSApp: App {
                 if let signal = wakeDetector.probe() {
                     clipController.handleWakeSignal(signal)
                 }
+                Task {
+                    await coordinator.restoreLastWorkspaceIfNeeded()
+                }
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     FocalHaptics.prepare()
                     if let signal = wakeDetector.probe() {
                         clipController.handleWakeSignal(signal)
+                    }
+                    Task {
+                        await coordinator.refreshWorkspaceOnForeground()
                     }
                 }
             }

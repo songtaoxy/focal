@@ -164,12 +164,12 @@ struct WorkspaceAnalyticsView: View {
             AnalyticsDistributionCard(
                 title: "5 态任务分布",
                 total: report.totalCount,
-                rows: statusRows(report: report)
+                rows: AnalyticsRowBuilder.statusRows(report: report)
             )
             AnalyticsDistributionCard(
                 title: "优先级分布",
                 total: report.totalCount,
-                rows: priorityRows(report: report)
+                rows: AnalyticsRowBuilder.priorityRows(report: report)
             )
         }
     }
@@ -206,30 +206,8 @@ struct WorkspaceAnalyticsView: View {
         }
     }
 
-    private func statusRows(report: WorkspaceAnalyticsReport) -> [AnalyticsBarRow] {
-        let names: [(TaskStatus, String)] = [
-            (.todo, "待办 [ ]"),
-            (.doing, "进行中 [-]"),
-            (.blocked, "阻塞 [!]"),
-            (.done, "已完成 [x]"),
-            (.canceled, "已取消 [~]"),
-        ]
-        return names.map { status, label in
-            AnalyticsBarRow(id: status.rawValue, label: label, count: report.count(for: status), tint: FocalColorPalette.statusColor(for: status))
-        }
-    }
-
-    private func priorityRows(report: WorkspaceAnalyticsReport) -> [AnalyticsBarRow] {
-        report.priorityCounts.map { bucket in
-            let label = bucket.priority.map { $0.dslToken.uppercased() } ?? "无优先级"
-            let tint = bucket.priority.map { FocalColorPalette.priorityToken(for: $0).color } ?? FocalColorPalette.tertiaryText.color
-            return AnalyticsBarRow(id: bucket.id, label: label, count: bucket.totalCount, tint: tint)
-        }
-    }
-
     private func copyToPasteboard(_ markdown: String, label: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(markdown, forType: .string)
+        AnalyticsPasteboard.copy(markdown)
         copiedLabel = label
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.8))

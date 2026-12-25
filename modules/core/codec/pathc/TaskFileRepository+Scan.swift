@@ -9,15 +9,33 @@ extension TaskFileRepository {
         var mtimes: [String: Double] = [:]
         var hashes: [String: String] = [:]
 
+        let resolvedRoot = repoRoot.resolvingSymlinksInPath().standardizedFileURL
         for rootName in ["inbox", "areas", archiveDir] {
-            let rootURL = repoRoot.appendingPathComponent(rootName, isDirectory: true)
-            guard fm.fileExists(atPath: rootURL.path),
-                  let enumerator = fm.enumerator(
-                    at: rootURL,
+            let rootURL = resolvedRoot.appendingPathComponent(rootName, isDirectory: true)
+            guard fm.fileExists(atPath: rootURL.path) else { continue }
+            var coordError: NSError?
+            var discoveredURLs: [URL] = []
+            NSFileCoordinator().coordinate(readingItemAt: rootURL, options: [.withoutChanges], error: &coordError) { coordinatedRoot in
+                guard let enumerator = fm.enumerator(
+                    at: coordinatedRoot,
                     includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
-                    options: [.skipsHiddenFiles]
-                  ) else { continue }
-            for case let itemURL as URL in enumerator {
+                    options: []
+                ) else { return }
+                for case let itemURL as URL in enumerator {
+                    let name = itemURL.lastPathComponent
+                    if name.hasPrefix(".") {
+                        if name.hasSuffix(".icloud") {
+                            try? fm.startDownloadingUbiquitousItem(at: itemURL)
+                        } else {
+                            let isDir = (try? itemURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                            if isDir { enumerator.skipDescendants() }
+                        }
+                        continue
+                    }
+                    discoveredURLs.append(itemURL)
+                }
+            }
+            for itemURL in discoveredURLs {
                 let rel = relativePath(of: itemURL)
                 let vals = try? itemURL.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
                 if vals?.isDirectory == true {
@@ -28,7 +46,7 @@ extension TaskFileRepository {
                 }
                 guard itemURL.pathExtension.lowercased() == "md" else { continue }
                 let mtime = vals?.contentModificationDate?.timeIntervalSince1970 ?? 0
-                guard let data = try? Data(contentsOf: itemURL) else { continue }
+                guard let data = coordinatedRead(at: itemURL) else { continue }
                 if itemURL.lastPathComponent == "_project.md" {
                     let projPath = TaskFrontmatterCodec.inferProjectPath(fromFilePath: rel)
                     if let node = try? ProjectNodeCodec.parse(data: data, projectPath: projPath, metaMtime: mtime) {
@@ -76,12 +94,24 @@ extension TaskFileRepository {
     }
 
     func relativePath(of url: URL) -> String {
-        let base = repoRoot.standardizedFileURL.path
-        let full = url.standardizedFileURL.path
-        guard full.hasPrefix(base) else { return url.lastPathComponent }
-        var tail = String(full.dropFirst(base.count))
-        while tail.hasPrefix("/") { tail.removeFirst() }
-        return tail
+        let basePath = repoRoot.resolvingSymlinksInPath().standardizedFileURL.path
+        let fullPath = url.resolvingSymlinksInPath().standardizedFileURL.path
+        if fullPath == basePath { return "" }
+        let basePrefix = basePath.hasSuffix("/") ? basePath : basePath + "/"
+        guard fullPath.hasPrefix(basePrefix) else { return url.lastPathComponent }
+        return String(fullPath.dropFirst(basePrefix.count))
+    }
+
+    private func coordinatedRead(at url: URL) -> Data? {
+        var coordError: NSError?
+        var result: Data?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { coordinatedURL in
+            result = try? Data(contentsOf: coordinatedURL)
+        }
+        if result == nil {
+            result = try? Data(contentsOf: url)
+        }
+        return result
     }
 
     func writeAtomic(_ data: Data, to url: URL) throws {
