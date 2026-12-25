@@ -109,16 +109,14 @@ struct MacEmptyRepoView: View {
         panel.message = "请选择包含 Markdown 任务文件的 Focal 仓库根目录"
 
         if panel.runModal() == .OK, let selectedURL = panel.url {
-            let folderName = selectedURL.lastPathComponent
-            let slug = Self.safeSpaceID(for: folderName)
-            openWorkspace(at: selectedURL, id: slug, name: folderName)
+            openWorkspace(at: selectedURL, name: selectedURL.lastPathComponent)
         }
     }
 
     private func openGoldenRepoSandbox(from sourceURL: URL) {
         do {
             let sandboxURL = try Self.prepareGoldenRepoSandbox(from: sourceURL)
-            openWorkspace(at: sandboxURL, id: "golden-repo", name: "golden-repo")
+            openWorkspace(at: sandboxURL, name: "golden-repo")
         } catch {
             coordinator.errorBannerMessage = "准备 golden-repo 沙箱副本失败：\(error.localizedDescription)"
         }
@@ -138,35 +136,10 @@ struct MacEmptyRepoView: View {
         return sandboxURL
     }
 
-    private func openWorkspace(at repoURL: URL, id: String, name: String) {
-        let busURL = Self.defaultSyncBusURL(for: id)
-        let descriptor = SpaceDescriptor(
-            id: id,
-            name: name,
-            repoPath: repoURL.standardizedFileURL.path,
-            syncBusPath: busURL.path,
-            isDefault: true
-        )
+    private func openWorkspace(at repoURL: URL, name: String) {
         Task {
-            await coordinator.openSpace(descriptor)
+            await coordinator.openOrCreateVault(name: name, primaryFolderURL: repoURL)
         }
-    }
-
-    private static func defaultSyncBusURL(for spaceID: String) -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return base
-            .appendingPathComponent("Focal", isDirectory: true)
-            .appendingPathComponent("sync-buses", isDirectory: true)
-            .appendingPathComponent(spaceID, isDirectory: true)
-    }
-
-    private static func safeSpaceID(for rawName: String) -> String {
-        let lowered = rawName.lowercased()
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
-        let cleaned = lowered.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }
-        let result = String(cleaned).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        return result.isEmpty ? "local-space" : result
     }
 
     private static func locateGoldenRepo() -> URL? {

@@ -101,7 +101,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
             if let notice = controller.errorMessage ?? controller.statusMessage {
                 Text(notice)
                     .font(.caption)
-                    .foregroundStyle(controller.errorMessage != nil ? .red : .secondary)
+                    .foregroundStyle(controller.errorMessage != nil ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .lineLimit(2)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 8)
