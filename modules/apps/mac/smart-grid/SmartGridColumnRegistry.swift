@@ -27,6 +27,7 @@ enum SmartGridPalette {
 enum SmartGridColumnKind: Sendable, Equatable, Hashable {
     case status, title, priority, due, scheduled, done, remind
     case est, act, tags, project, section, recurrence, lineNumber, anchor
+    case management(String)
     case custom(String)
 }
 
@@ -149,15 +150,17 @@ final class SmartGridColumnRegistry {
         case .recurrence: return task.meta.recurrence ?? "—"
         case .lineNumber: return "L\(task.lineNumber)"
         case .anchor: return task.anchorID.markdownToken
+        case .management(let key): return Self.managementDisplayText(for: task, key: key)
         case .custom(let key): return task.meta.customColumns[key] ?? "—"
         }
     }
 
-    private typealias Preset = (String, SmartGridColumnKind, CGFloat, CGFloat, CGFloat, Bool, Bool, Bool)
+    typealias ColumnPreset = (String, SmartGridColumnKind, CGFloat, CGFloat, CGFloat, Bool, Bool, Bool)
 
     private static func makeSpec(for key: String, widthOverride: CGFloat?) -> SmartGridColumnSpec {
-        let p: Preset
-        switch key.lowercased() {
+        let normalized = key.lowercased()
+        let p: ColumnPreset
+        switch normalized {
         case "status": p = ("状态", .status, 44, 40, 56, false, false, false)
         case "title": p = ("任务", .title, 340, 200, 960, false, true, true)
         case "priority": p = ("优先级", .priority, 72, 58, 110, false, true, false)
@@ -173,7 +176,8 @@ final class SmartGridColumnRegistry {
         case "recurrence", "rec": p = ("周期", .recurrence, 84, 68, 140, false, true, false)
         case "linenumber", "line": p = ("行", .lineNumber, 56, 44, 88, true, true, false)
         case "anchor": p = ("锚点", .anchor, 76, 64, 100, true, true, false)
-        default: p = (key, .custom(key), 112, 72, 260, false, true, false)
+        default:
+            p = managementPreset(for: normalized) ?? (key, .custom(key), 112, 72, 260, false, true, false)
         }
         let width = widthOverride.map { min(max($0, p.3), p.4) } ?? p.2
         return SmartGridColumnSpec(
