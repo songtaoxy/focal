@@ -9,7 +9,7 @@ struct TaskEditorManagementSection: View {
     let anchorID: AnchorID
     let task: TaskNode
 
-    @State private var isExpanded: Bool = false
+    @State private var isExpanded: Bool = true
     @State private var showCollab: Bool = false
     @State private var draft = ManagementDraft()
 

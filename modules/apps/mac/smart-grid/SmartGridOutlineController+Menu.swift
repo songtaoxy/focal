@@ -4,6 +4,10 @@ import FocalCore
 
 extension SmartGridOutlineController {
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === headerMenu {
+            populateHeaderColumnMenu(menu)
+            return
+        }
         menu.removeAllItems()
         let clickedRow = outlineView.clickedRow
         guard clickedRow >= 0, let taskItem = outlineView.item(atRow: clickedRow) as? SmartGridTaskItem else {
@@ -76,6 +80,58 @@ extension SmartGridOutlineController {
         let redoItem = NSMenuItem(title: "重做", action: #selector(menuRedo), keyEquivalent: "Z")
         redoItem.target = self
         menu.addItem(redoItem)
+    }
+
+    private func populateHeaderColumnMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let baseHeader = NSMenuItem(title: "基础列", action: nil, keyEquivalent: "")
+        baseHeader.isEnabled = false
+        menu.addItem(baseHeader)
+
+        let baseKeys = SmartGridColumnPreferences.menuBaseColumnKeys(including: lastBaseColumns)
+        for key in baseKeys {
+            appendColumnToggleItem(to: menu, key: key)
+        }
+
+        menu.addItem(.separator())
+        let mgmtHeader = NSMenuItem(title: "管理字段", action: nil, keyEquivalent: "")
+        mgmtHeader.isEnabled = false
+        menu.addItem(mgmtHeader)
+
+        for key in SmartGridColumnRegistry.managementColumnKeys {
+            appendColumnToggleItem(to: menu, key: key)
+        }
+
+        menu.addItem(.separator())
+        let resetItem = NSMenuItem(title: "恢复视图默认列", action: #selector(menuResetColumns), keyEquivalent: "")
+        resetItem.target = self
+        resetItem.isEnabled = columnPreferences.hasCustomColumns(for: lastViewID)
+        menu.addItem(resetItem)
+    }
+
+    private func appendColumnToggleItem(to menu: NSMenu, key: String) {
+        let item = NSMenuItem(
+            title: SmartGridColumnRegistry.columnTitle(for: key),
+            action: #selector(menuToggleColumn(_:)),
+            keyEquivalent: ""
+        )
+        item.target = self
+        item.representedObject = key
+        let isVisible = columnPreferences.isColumnVisible(key, viewID: lastViewID, baseColumns: lastBaseColumns)
+        item.state = isVisible ? .on : .off
+        item.isEnabled = !SmartGridColumnPreferences.lockedColumnKeys.contains(key.lowercased())
+        menu.addItem(item)
+    }
+
+    @objc private func menuToggleColumn(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        columnPreferences.toggleColumn(key, viewID: lastViewID, baseColumns: lastBaseColumns)
+        refreshColumnsFromPreferences()
+    }
+
+    @objc private func menuResetColumns() {
+        columnPreferences.resetToDefault(viewID: lastViewID)
+        refreshColumnsFromPreferences()
     }
 
     private func addItem(_ menu: NSMenu, title: String, action: Selector, rep: Any) {

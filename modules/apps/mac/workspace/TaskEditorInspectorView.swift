@@ -153,8 +153,8 @@ struct TaskEditorInspectorView: View {
                 labeledField("标签（空格或逗号分隔）") {
                     TextField("@work @urgent", text: $tagsDraft).textFieldStyle(.roundedBorder)
                 }
-                TaskBodyEditorSection(coordinator: coordinator, anchorID: anchorID)
                 TaskEditorManagementSection(coordinator: coordinator, anchorID: anchorID, task: task)
+                TaskBodyEditorSection(coordinator: coordinator, anchorID: anchorID)
             }
         }
     }

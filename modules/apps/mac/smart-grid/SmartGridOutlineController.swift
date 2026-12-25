@@ -52,15 +52,20 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
     let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 446))
     let outlineView = SmartGridOutlineView(frame: NSRect(x: 0, y: 0, width: 800, height: 446))
     private let footerView = SmartGridRollupFooter(frame: .zero)
-    private let columnRegistry = SmartGridColumnRegistry()
+    let columnRegistry = SmartGridColumnRegistry()
     let dataSource = SmartGridDataSource()
     private let keyHandler = SmartGridKeyHandler()
+
+    let columnPreferences: SmartGridColumnPreferences = .shared
+    let headerMenu = NSMenu(title: "表格列")
+    var lastViewID: String = "default"
+    var lastBaseColumns: [String] = []
 
     private var footerHeightConstraint: NSLayoutConstraint?
     var collapsedGroupIDs: Set<String> = []
     var collapsedTaskAnchors: Set<AnchorID> = []
     private var isApplyingSnapshot = false
-    private var highlightedAnchor: AnchorID?
+    var highlightedAnchor: AnchorID?
     private var lastScrolledHighlight: AnchorID?
 
     var editingActions = SmartGridEditingActions()
@@ -95,7 +100,11 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
         let previousHighlight = self.highlightedAnchor
         self.highlightedAnchor = highlightedAnchor
 
-        let requestedColumns = viewSpec?.columns ?? []
+        let viewID = viewSpec?.id ?? "default"
+        let baseColumns = viewSpec?.columns ?? []
+        lastViewID = viewID
+        lastBaseColumns = baseColumns
+        let requestedColumns = columnPreferences.effectiveColumns(for: viewID, baseColumns: baseColumns)
         let previousColumns = columnRegistry.activeSpecs.map(\.id)
         columnRegistry.syncColumns(on: outlineView, requestedColumns: requestedColumns)
         let columnsChanged = previousColumns != columnRegistry.activeSpecs.map(\.id)
@@ -222,6 +231,8 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
         outlineView.focusRingType = .none
         outlineView.usesAlternatingRowBackgroundColors = false
         outlineView.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 800, height: 26))
+        headerMenu.delegate = self
+        outlineView.headerView?.menu = headerMenu
         outlineView.wantsLayer = true
         outlineView.backgroundColor = SmartGridPalette.nsColor(FocalColorPalette.tier0Surface)
 
@@ -258,30 +269,6 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
             footerView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
             heightConstraint,
         ])
-    }
-
-    private func currentSelectedAnchor() -> AnchorID? {
-        let row = outlineView.selectedRow
-        guard row >= 0, let taskItem = outlineView.item(atRow: row) as? SmartGridTaskItem else {
-            return nil
-        }
-        return taskItem.anchorID
-    }
-
-    private func restoreSelection(anchorID: AnchorID?) {
-        guard let anchorID, let item = dataSource.taskItem(anchorID: anchorID) else { return }
-        let row = outlineView.row(forItem: item)
-        if row >= 0 {
-            outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        }
-    }
-
-    private func reloadHighlightRow(_ anchorID: AnchorID?) {
-        guard let anchorID, let item = dataSource.taskItem(anchorID: anchorID) else { return }
-        let row = outlineView.row(forItem: item)
-        if row >= 0, let rowView = outlineView.rowView(atRow: row, makeIfNecessary: false) as? SmartGridRowView {
-            rowView.isDeepLinkHighlighted = (anchorID == highlightedAnchor)
-        }
     }
 }
 #endif

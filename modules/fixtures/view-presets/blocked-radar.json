@@ -12,6 +12,9 @@
     "status",
     "title",
     "priority",
+    "owner",
+    "blocked_reason",
+    "risk",
     "due",
     "project",
     "section"

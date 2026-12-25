@@ -6,6 +6,7 @@ import SwiftUI
 /// macOS MVP split-view workspace powered by `AppCoordinator` and `FocalDesign` primitives.
 struct MacWorkspaceView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var columnPrefs = SmartGridColumnPreferences.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var searchDraft: String = ""
     @State private var isDonutPresented: Bool = false
@@ -186,6 +187,11 @@ struct MacWorkspaceView: View {
                 .help(coordinator.undoState.latestRedoLabel ?? "重做字节级编辑")
             Button { Task { await coordinator.reindexAll() } } label: { Label("刷新索引", systemImage: "arrow.clockwise") }
                 .disabled(coordinator.isLoading)
+            MacColumnPickerMenu(
+                coordinator: coordinator,
+                columnPrefs: columnPrefs,
+                isDisabled: coordinator.isAnalyticsSelected || coordinator.isClipVaultSelected || isViewingClipProject
+            )
         }
     }
 
