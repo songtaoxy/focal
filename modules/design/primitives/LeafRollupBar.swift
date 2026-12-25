@@ -9,19 +9,22 @@ public struct LeafRollupBar: View {
     public let completedCount: Int
     public let totalCount: Int
     public let label: String?
+    public let weightedProgressPercent: Int?
 
     public init(
         estimatedMinutes: Int,
         actualMinutes: Int,
         completedCount: Int = 0,
         totalCount: Int = 0,
-        label: String? = nil
+        label: String? = nil,
+        weightedProgressPercent: Int? = nil
     ) {
         self.estimatedMinutes = max(0, estimatedMinutes)
         self.actualMinutes = max(0, actualMinutes)
         self.completedCount = max(0, completedCount)
         self.totalCount = max(0, totalCount)
         self.label = label
+        self.weightedProgressPercent = weightedProgressPercent.map { min(100, max(0, $0)) }
     }
 
     /// Clamped progress ratio in `[0, 1]`; returns `0` when estimated effort is zero.
@@ -36,10 +39,14 @@ public struct LeafRollupBar: View {
     }
 
     public var body: some View {
-        let ratio = Self.progressRatio(actual: actualMinutes, estimated: estimatedMinutes)
+        let ratio = estimatedMinutes > 0
+            ? Self.progressRatio(actual: actualMinutes, estimated: estimatedMinutes)
+            : Double(weightedProgressPercent ?? 0) / 100.0
         let barTint = isOverEstimate
             ? FocalColorPalette.statusBlocked.color
-            : FocalColorPalette.statusDoing.color
+            : ((estimatedMinutes == 0 && (weightedProgressPercent ?? 0) >= 100)
+                ? FocalColorPalette.statusDone.color
+                : FocalColorPalette.statusDoing.color)
         let trackShape = RoundedRectangle(cornerRadius: FocalSurfaceTokens.barCornerRadius, style: .continuous)
 
         VStack(alignment: .leading, spacing: 6) {
@@ -51,6 +58,19 @@ public struct LeafRollupBar: View {
                 }
 
                 Spacer(minLength: 4)
+
+                if let weighted = weightedProgressPercent {
+                    let pillTint = weighted >= 100
+                        ? FocalColorPalette.statusDone.color
+                        : (weighted > 0 ? FocalColorPalette.statusDoing.color : FocalColorPalette.secondaryText.color)
+                    BorderlessPill(
+                        text: "加权 \(weighted)%",
+                        tint: pillTint,
+                        isMonospacedNumeric: true,
+                        horizontalPadding: 6,
+                        verticalPadding: 2
+                    )
+                }
 
                 if totalCount > 0 {
                     Text("\(min(completedCount, totalCount))/\(totalCount)")
