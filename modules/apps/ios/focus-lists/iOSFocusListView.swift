@@ -18,6 +18,7 @@ struct iOSFocusListView: View {
     @State private var isImportingRepo = false
     @State private var isNewProjectPresented = false
     @State private var isDonutSettingsPresented = false
+    @State private var isListScrolling = false
 
     var body: some View {
         NavigationStack {
@@ -62,8 +63,9 @@ struct iOSFocusListView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .padding(.bottom, 76)
+                .padding(.bottom, 128)
             }
+            .onScrollPhaseChange { _, phase in isListScrolling = phase.isScrolling }
             .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
             .navigationTitle(navigationTitleText)
             .toolbar {
@@ -182,7 +184,7 @@ struct iOSFocusListView: View {
                     selectedPresetID = id
                 }
             }
-            .iosHybridVoiceOverlay(coordinator: coordinator)
+            .iosDonutAssistantSupport(coordinator: coordinator, isScrolling: isListScrolling)
             .iosClipCapsuleOverlay(
                 coordinator: coordinator,
                 wakeDetector: wakeDetector,

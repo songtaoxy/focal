@@ -82,6 +82,11 @@ struct iOSFocusTaskListSection: View {
                         : Color.clear
                 )
         )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            FocalHaptics.playSelectionTick()
+            coordinator.handleTaskSelectionChange(task.anchorID)
+        }
     }
 }
 #endif
