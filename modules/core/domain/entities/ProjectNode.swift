@@ -19,6 +19,10 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
     public let frontmatter: [String: String]
     public let lineEnding: LineEnding
     public let rawFrontmatter: String
+    public let projectID: String?
+    public let parentProjectID: String?
+    public let mountID: String?
+    public let recordKind: FocalRecordKind
 
     public init(
         projectPath: String,
@@ -35,7 +39,11 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
         metaMtime: Double = 0,
         frontmatter: [String: String] = [:],
         lineEnding: LineEnding = .lf,
-        rawFrontmatter: String = ""
+        rawFrontmatter: String = "",
+        projectID: String? = nil,
+        parentProjectID: String? = nil,
+        mountID: String? = nil,
+        recordKind: FocalRecordKind = .task
     ) {
         let normalized = Self.normalizePath(projectPath)
         let components = normalized.split(separator: "/").map(String.init)
@@ -64,6 +72,39 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
         self.frontmatter = frontmatter
         self.lineEnding = lineEnding
         self.rawFrontmatter = rawFrontmatter
+        self.projectID = projectID
+        self.parentProjectID = parentProjectID
+        self.mountID = mountID
+        self.recordKind = recordKind
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case projectPath, parentPath, depth, slug, title, status, orderKey, icon
+        case customColumns, bodyMarkdown, hasMetaFile, metaMtime, frontmatter
+        case lineEnding, rawFrontmatter, projectID, parentProjectID, mountID, recordKind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.projectPath = try c.decode(String.self, forKey: .projectPath)
+        self.parentPath = try c.decodeIfPresent(String.self, forKey: .parentPath)
+        self.depth = try c.decode(Int.self, forKey: .depth)
+        self.slug = try c.decode(String.self, forKey: .slug)
+        self.title = try c.decode(String.self, forKey: .title)
+        self.status = try c.decode(String.self, forKey: .status)
+        self.orderKey = try c.decode(String.self, forKey: .orderKey)
+        self.icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        self.customColumns = try c.decodeIfPresent([String].self, forKey: .customColumns) ?? []
+        self.bodyMarkdown = try c.decodeIfPresent(String.self, forKey: .bodyMarkdown) ?? ""
+        self.hasMetaFile = try c.decodeIfPresent(Bool.self, forKey: .hasMetaFile) ?? false
+        self.metaMtime = try c.decodeIfPresent(Double.self, forKey: .metaMtime) ?? 0
+        self.frontmatter = try c.decodeIfPresent([String: String].self, forKey: .frontmatter) ?? [:]
+        self.lineEnding = try c.decodeIfPresent(LineEnding.self, forKey: .lineEnding) ?? .lf
+        self.rawFrontmatter = try c.decodeIfPresent(String.self, forKey: .rawFrontmatter) ?? ""
+        self.projectID = try c.decodeIfPresent(String.self, forKey: .projectID)
+        self.parentProjectID = try c.decodeIfPresent(String.self, forKey: .parentProjectID)
+        self.mountID = try c.decodeIfPresent(String.self, forKey: .mountID)
+        self.recordKind = try c.decodeIfPresent(FocalRecordKind.self, forKey: .recordKind) ?? .task
     }
 
     public var area: String {

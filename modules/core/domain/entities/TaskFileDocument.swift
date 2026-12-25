@@ -20,6 +20,10 @@ public struct TaskFileDocument: Sendable, Equatable, Hashable, Codable, Identifi
     public let lineEnding: LineEnding
     public let rawFrontmatter: String
     public let extraFrontmatter: [String: String]
+    public let projectID: String?
+    public let parentProjectID: String?
+    public let mountID: String?
+    public let recordKind: FocalRecordKind
 
     public init(
         anchorID: AnchorID,
@@ -37,7 +41,11 @@ public struct TaskFileDocument: Sendable, Equatable, Hashable, Codable, Identifi
         updated: String? = nil,
         lineEnding: LineEnding = .lf,
         rawFrontmatter: String = "",
-        extraFrontmatter: [String: String] = [:]
+        extraFrontmatter: [String: String] = [:],
+        projectID: String? = nil,
+        parentProjectID: String? = nil,
+        mountID: String? = nil,
+        recordKind: FocalRecordKind = .task
     ) {
         self.anchorID = anchorID
         self.filePath = filePath
@@ -55,6 +63,40 @@ public struct TaskFileDocument: Sendable, Equatable, Hashable, Codable, Identifi
         self.lineEnding = lineEnding
         self.rawFrontmatter = rawFrontmatter
         self.extraFrontmatter = extraFrontmatter
+        self.projectID = projectID
+        self.parentProjectID = parentProjectID
+        self.mountID = mountID
+        self.recordKind = recordKind
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case anchorID, filePath, projectPath, parentAnchorID, section, orderKey, status, title
+        case meta, bodyMarkdown, archivedFrom, created, updated, lineEnding, rawFrontmatter
+        case extraFrontmatter, projectID, parentProjectID, mountID, recordKind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.anchorID = try c.decode(AnchorID.self, forKey: .anchorID)
+        self.filePath = try c.decode(String.self, forKey: .filePath)
+        self.projectPath = try c.decode(String.self, forKey: .projectPath)
+        self.parentAnchorID = try c.decodeIfPresent(AnchorID.self, forKey: .parentAnchorID)
+        self.section = try c.decodeIfPresent(String.self, forKey: .section) ?? ""
+        self.orderKey = try c.decodeIfPresent(String.self, forKey: .orderKey) ?? "1000"
+        self.status = try c.decodeIfPresent(TaskStatus.self, forKey: .status) ?? .todo
+        self.title = try c.decode(String.self, forKey: .title)
+        self.meta = try c.decodeIfPresent(InlineMeta.self, forKey: .meta) ?? .empty
+        self.bodyMarkdown = try c.decodeIfPresent(String.self, forKey: .bodyMarkdown) ?? ""
+        self.archivedFrom = try c.decodeIfPresent(String.self, forKey: .archivedFrom)
+        self.created = try c.decodeIfPresent(String.self, forKey: .created)
+        self.updated = try c.decodeIfPresent(String.self, forKey: .updated)
+        self.lineEnding = try c.decodeIfPresent(LineEnding.self, forKey: .lineEnding) ?? .lf
+        self.rawFrontmatter = try c.decodeIfPresent(String.self, forKey: .rawFrontmatter) ?? ""
+        self.extraFrontmatter = try c.decodeIfPresent([String: String].self, forKey: .extraFrontmatter) ?? [:]
+        self.projectID = try c.decodeIfPresent(String.self, forKey: .projectID)
+        self.parentProjectID = try c.decodeIfPresent(String.self, forKey: .parentProjectID)
+        self.mountID = try c.decodeIfPresent(String.self, forKey: .mountID)
+        self.recordKind = try c.decodeIfPresent(FocalRecordKind.self, forKey: .recordKind) ?? .task
     }
 
     public var isArchived: Bool {
@@ -133,98 +175,6 @@ public struct TaskFileExtras: Sendable, Equatable, Hashable, Codable {
         self.isArchived = isArchived
         self.created = created
         self.updated = updated
-    }
-}
-
-/// Targeted lossless YAML Frontmatter patch for a Path C single-task `.md` file (body untouched unless requested).
-public struct TaskFilePatch: Sendable, Equatable, Hashable, Codable {
-    public let newTitle: String?
-    public let newStatus: TaskStatus?
-    public let newParent: AnchorID??
-    public let newSection: String?
-    public let newOrderKey: String?
-    public let newPriority: Priority?
-    public let clearPriority: Bool
-    public let newTags: [String]?
-    public let newIsPrivate: Bool?
-    public let newDue: String?
-    public let clearDue: Bool
-    public let newScheduled: String?
-    public let clearScheduled: Bool
-    public let newDone: String?
-    public let clearDone: Bool
-    public let newRemind: String?
-    public let clearRemind: Bool
-    public let newEstimatedMinutes: Int?
-    public let clearEstimatedMinutes: Bool
-    public let newActualMinutes: Int?
-    public let clearActualMinutes: Bool
-    public let newRecurrence: String?
-    public let clearRecurrence: Bool
-    public let customColumnUpdates: [String: String?]
-    public let newArchivedFrom: String?
-    public let clearArchivedFrom: Bool
-    public let newBodyMarkdown: String?
-    public let newUpdated: String?
-
-    public init(
-        newTitle: String? = nil,
-        newStatus: TaskStatus? = nil,
-        newParent: AnchorID?? = nil,
-        newSection: String? = nil,
-        newOrderKey: String? = nil,
-        newPriority: Priority? = nil,
-        clearPriority: Bool = false,
-        newTags: [String]? = nil,
-        newIsPrivate: Bool? = nil,
-        newDue: String? = nil,
-        clearDue: Bool = false,
-        newScheduled: String? = nil,
-        clearScheduled: Bool = false,
-        newDone: String? = nil,
-        clearDone: Bool = false,
-        newRemind: String? = nil,
-        clearRemind: Bool = false,
-        newEstimatedMinutes: Int? = nil,
-        clearEstimatedMinutes: Bool = false,
-        newActualMinutes: Int? = nil,
-        clearActualMinutes: Bool = false,
-        newRecurrence: String? = nil,
-        clearRecurrence: Bool = false,
-        customColumnUpdates: [String: String?] = [:],
-        newArchivedFrom: String? = nil,
-        clearArchivedFrom: Bool = false,
-        newBodyMarkdown: String? = nil,
-        newUpdated: String? = nil
-    ) {
-        self.newTitle = newTitle
-        self.newStatus = newStatus
-        self.newParent = newParent
-        self.newSection = newSection
-        self.newOrderKey = newOrderKey
-        self.newPriority = newPriority
-        self.clearPriority = clearPriority
-        self.newTags = newTags
-        self.newIsPrivate = newIsPrivate
-        self.newDue = newDue
-        self.clearDue = clearDue
-        self.newScheduled = newScheduled
-        self.clearScheduled = clearScheduled
-        self.newDone = newDone
-        self.clearDone = clearDone
-        self.newRemind = newRemind
-        self.clearRemind = clearRemind
-        self.newEstimatedMinutes = newEstimatedMinutes
-        self.clearEstimatedMinutes = clearEstimatedMinutes
-        self.newActualMinutes = newActualMinutes
-        self.clearActualMinutes = clearActualMinutes
-        self.newRecurrence = newRecurrence
-        self.clearRecurrence = clearRecurrence
-        self.customColumnUpdates = customColumnUpdates
-        self.newArchivedFrom = newArchivedFrom
-        self.clearArchivedFrom = clearArchivedFrom
-        self.newBodyMarkdown = newBodyMarkdown
-        self.newUpdated = newUpdated
     }
 }
 
