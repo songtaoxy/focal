@@ -37,7 +37,8 @@ final class SmartGridRollupFooter: NSView {
         if isSearchActive {
             sig = "search:\(searchCount)"
         } else if let r = rollup {
-            sig = "r:\(r.totalCount):\(r.leafCount):\(r.doneLeafCount):\(r.estimatedMinutesSum):\(r.actualMinutesSum)"
+            let wSum = String(format: "%.2f", r.weightedProgressWeightSum)
+            sig = "r:\(r.totalCount):\(r.leafCount):\(r.doneLeafCount):\(r.activeLeafCount):\(r.weightedProgress):\(wSum):\(r.estimatedMinutesSum):\(r.actualMinutesSum)"
         } else {
             sig = "empty"
         }
@@ -62,10 +63,11 @@ final class SmartGridRollupFooter: NSView {
             return
         }
 
-        let ratio = r.leafCount > 0 ? CGFloat(r.doneLeafCount) / CGFloat(r.leafCount) : 0
+        let percent = r.activeLeafCount > 0 ? min(100, max(0, r.weightedProgress)) : 0
+        let ratio = CGFloat(percent) / 100.0
         ringView.setProgress(ratio)
-        let percent = Int((ratio * 100).rounded())
-        summaryLabel.stringValue = "叶子完成 \(r.doneLeafCount)/\(r.leafCount) (\(percent)%)"
+        let leafSuffix = r.leafCount > r.activeLeafCount ? " (共\(r.leafCount))" : ""
+        summaryLabel.stringValue = "叶子完成 \(r.doneLeafCount)/\(r.activeLeafCount)\(leafSuffix) · 加权 \(percent)%"
         estLabel.stringValue = "预估 \(FocalDurationFormatter.format(minutes: r.estimatedMinutesSum))"
         actLabel.stringValue = "实际 \(FocalDurationFormatter.format(minutes: r.actualMinutesSum))"
         totalLabel.stringValue = "总计 \(r.totalCount)"
