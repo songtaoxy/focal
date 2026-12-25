@@ -13,21 +13,68 @@ public struct PathCTreeDiagnostic: Sendable, Equatable {
     }
 }
 
+/// V3 vault routing and classification metadata carried alongside normalized Path C nodes.
+public struct PathCRecordMetadata: Sendable, Equatable, Hashable {
+    public let projectID: String?
+    public let parentProjectID: String?
+    public let mountID: String?
+    public let recordKind: FocalRecordKind
+
+    public init(
+        projectID: String? = nil,
+        parentProjectID: String? = nil,
+        mountID: String? = nil,
+        recordKind: FocalRecordKind = .task
+    ) {
+        self.projectID = projectID
+        self.parentProjectID = parentProjectID
+        self.mountID = mountID
+        self.recordKind = recordKind
+    }
+
+    public static let defaultTask = PathCRecordMetadata()
+}
+
 /// Tree-ordered Path C projection and cycle-breaking/orphan-recovery engine.
 public enum PathCTreeNormalizer {
     public struct NormalizedTree: Sendable {
         public let nodes: [TaskNode]
         public let diagnostics: [PathCTreeDiagnostic]
         public let leafIDs: Set<AnchorID>
+        public let recordMetaByID: [AnchorID: PathCRecordMetadata]
+
+        public init(
+            nodes: [TaskNode],
+            diagnostics: [PathCTreeDiagnostic],
+            leafIDs: Set<AnchorID>,
+            recordMetaByID: [AnchorID: PathCRecordMetadata] = [:]
+        ) {
+            self.nodes = nodes
+            self.diagnostics = diagnostics
+            self.leafIDs = leafIDs
+            self.recordMetaByID = recordMetaByID
+        }
     }
 
     /// Normalizes a flat set of `TaskFileDocument`s into cycle-free, depth-ordered `TaskNode`s.
+    /// Clips stay flat and are excluded from `leafIDs` so they never pollute task completion rollups.
     public static func normalize(documents: [TaskFileDocument]) -> NormalizedTree {
-        let byID = Dictionary(uniqueKeysWithValues: documents.map { ($0.anchorID, $0) })
+        let taskDocs = documents.filter { $0.recordKind == .task }
+        let clipDocs = documents.filter { $0.recordKind == .clip }
+        let byID = Dictionary(uniqueKeysWithValues: taskDocs.map { ($0.anchorID, $0) })
         var effectiveParent: [AnchorID: AnchorID?] = [:]
         var diagnostics: [PathCTreeDiagnostic] = []
-
+        var recordMetaByID: [AnchorID: PathCRecordMetadata] = [:]
         for doc in documents {
+            recordMetaByID[doc.anchorID] = PathCRecordMetadata(
+                projectID: doc.projectID,
+                parentProjectID: doc.parentProjectID,
+                mountID: doc.mountID,
+                recordKind: doc.recordKind
+            )
+        }
+
+        for doc in taskDocs {
             guard let p = doc.parentAnchorID else {
                 effectiveParent[doc.anchorID] = .some(nil)
                 continue
@@ -45,7 +92,7 @@ public enum PathCTreeNormalizer {
         }
 
         // Break multi-node cycles cleanly by promoting the cycle entry node to root.
-        for doc in documents {
+        for doc in taskDocs {
             var seen: Set<AnchorID> = []
             var cur: AnchorID? = doc.anchorID
             while let id = cur {
@@ -64,7 +111,7 @@ public enum PathCTreeNormalizer {
 
         var childrenByParent: [AnchorID: [TaskFileDocument]] = [:]
         var roots: [TaskFileDocument] = []
-        for doc in documents {
+        for doc in taskDocs {
             if let p = effectiveParent[doc.anchorID] ?? nil {
                 childrenByParent[p, default: []].append(doc)
             } else {
@@ -120,13 +167,52 @@ public enum PathCTreeNormalizer {
         for root in roots {
             visit(root, depth: 0, rootID: root.anchorID, prefixPath: "")
         }
-        return NormalizedTree(nodes: result, diagnostics: diagnostics, leafIDs: leafIDs)
+        for clip in clipDocs.sorted(by: sortDocs) {
+            let extras = TaskFileExtras(
+                filePath: clip.filePath,
+                orderKey: clip.orderKey,
+                bodyMarkdown: clip.bodyMarkdown,
+                rootAnchorID: clip.anchorID,
+                treeDepth: 0,
+                treePath: "/clip/\(clip.anchorID.rawValue)",
+                archivedFrom: clip.archivedFrom,
+                isArchived: clip.isArchived,
+                created: clip.created,
+                updated: clip.updated
+            )
+            result.append(TaskNode(
+                anchorID: clip.anchorID,
+                projectPath: clip.projectPath,
+                section: clip.section,
+                lineNumber: result.count + 1,
+                indentLevel: 0,
+                parentAnchorID: nil,
+                status: clip.status,
+                title: clip.title,
+                notes: clip.bodyMarkdown.isEmpty ? [] : [clip.bodyMarkdown],
+                meta: clip.meta,
+                rawLine: "",
+                fileExtras: extras
+            ))
+        }
+        return NormalizedTree(
+            nodes: result,
+            diagnostics: diagnostics,
+            leafIDs: leafIDs,
+            recordMetaByID: recordMetaByID
+        )
     }
 
-    /// Computes leaf-only rollup across a project path prefix (including nested subprojects).
-    public static func rollupSubtree(nodes: [TaskNode], leafIDs: Set<AnchorID>, projectPathPrefix: String) -> TaskGroupRollup {
+    /// Computes leaf-only rollup across a project path prefix, excluding clip records by default.
+    public static func rollupSubtree(
+        nodes: [TaskNode],
+        leafIDs: Set<AnchorID>,
+        projectPathPrefix: String,
+        recordMetaByID: [AnchorID: PathCRecordMetadata] = [:]
+    ) -> TaskGroupRollup {
         let prefix = ProjectNode.normalizePath(projectPathPrefix)
         let scoped = nodes.filter { node in
+            if recordMetaByID[node.anchorID]?.recordKind == .clip { return false }
             if prefix.isEmpty { return true }
             return node.projectPath == prefix || node.projectPath.hasPrefix("\(prefix)/")
         }

@@ -83,7 +83,7 @@ final class WorkspaceAnalyticsQuery {
     }
 
     private func queryScannedFileCount() throws -> Int {
-        try stmtCache.withStatement("SELECT COUNT(*) FROM projects;") { stmt, db in
+        try stmtCache.withStatement("SELECT COUNT(*) FROM projects WHERE record_kind = 'task';") { stmt, db in
             let rc = sqlite3_step(stmt)
             guard rc == SQLITE_ROW else {
                 throw SQLiteError.executionFailed(
@@ -102,7 +102,8 @@ final class WorkspaceAnalyticsQuery {
                 COALESCE(SUM(CASE WHEN substr(t.due, 1, 10) < ? THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN substr(t.due, 1, 10) = ? THEN 1 ELSE 0 END), 0)
             FROM tasks t
-            WHERE t.status IN ('todo', 'doing', 'blocked')
+            WHERE t.record_kind = 'task'
+              AND t.status IN ('todo', 'doing', 'blocked')
               AND t.due IS NOT NULL
               AND length(t.due) >= 10\(privacySQL);
             """
@@ -126,7 +127,8 @@ final class WorkspaceAnalyticsQuery {
         let sql = """
             SELECT substr(t.done, 1, 10) AS day_key, COUNT(*), COALESCE(SUM(t.leaf_act), 0)
             FROM tasks t
-            WHERE t.status = 'done'
+            WHERE t.record_kind = 'task'
+              AND t.status = 'done'
               AND t.done IS NOT NULL
               AND length(t.done) >= 10
               AND substr(t.done, 1, 10) BETWEEN ? AND ?\(privacySQL)
@@ -163,7 +165,7 @@ final class WorkspaceAnalyticsQuery {
                    COALESCE(t.act_minutes, 0), COALESCE(t.est_minutes, 0), t.due,
                    t.project_path, t.line_number
             FROM tasks t
-            WHERE \(whereSuffix)
+            WHERE t.record_kind = 'task' AND \(whereSuffix)
             ORDER BY t.project_path ASC, t.line_number ASC;
             """
         return try stmtCache.withStatement(sql) { stmt, db in
