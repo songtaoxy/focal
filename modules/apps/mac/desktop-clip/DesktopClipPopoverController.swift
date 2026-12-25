@@ -7,6 +7,13 @@ private final class NonActivatingClipPopoverPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        _ = event
+        return true
+    }
+}
+
 private struct DesktopClipPopoverPillView: View {
     let onTap: () -> Void
 
@@ -34,16 +41,23 @@ private struct DesktopClipPopoverPillView: View {
     }
 }
 
-/// Floating non-activating selection bubble shown near highlighted text in external apps.
+/// Floating non-activating selection/copy bubble shown near text in external apps.
 @MainActor
 final class DesktopClipPopoverController {
-    var onClipTapped: (() -> Void)?
+    var onClipTapped: ((DesktopClipTriggerKind) -> Void)?
 
     private var panel: NonActivatingClipPopoverPanel?
     private var dismissTask: Task<Void, Never>?
+    private var currentTriggerKind: DesktopClipTriggerKind = .selectionPopover
 
-    func show(near mouseLocation: NSPoint) {
+    var isVisible: Bool {
+        panel?.isVisible ?? false
+    }
+
+    func show(near mouseLocation: NSPoint, triggerKind: DesktopClipTriggerKind = .selectionPopover) {
+        currentTriggerKind = triggerKind
         let panel = ensurePanel()
+        panel.contentView?.layoutSubtreeIfNeeded()
         let contentSize = panel.contentView?.fittingSize ?? NSSize(width: 82, height: 36)
         panel.setContentSize(contentSize)
         panel.setFrameOrigin(clampedOrigin(near: mouseLocation, panelSize: contentSize))
@@ -54,7 +68,9 @@ final class DesktopClipPopoverController {
     func hide() {
         dismissTask?.cancel()
         dismissTask = nil
-        panel?.orderOut(nil)
+        if let panel, panel.isVisible {
+            panel.orderOut(nil)
+        }
     }
 
     private func ensurePanel() -> NonActivatingClipPopoverPanel {
@@ -68,14 +84,16 @@ final class DesktopClipPopoverController {
         created.isOpaque = false
         created.backgroundColor = .clear
         created.hasShadow = false
+        created.ignoresMouseEvents = false
         created.level = .floating
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         created.hidesOnDeactivate = false
         created.isReleasedWhenClosed = false
-        created.contentView = NSHostingView(rootView: DesktopClipPopoverPillView { [weak self] in
+        created.contentView = FirstMouseHostingView(rootView: DesktopClipPopoverPillView { [weak self] in
             guard let self else { return }
+            let trigger = self.currentTriggerKind
             self.hide()
-            self.onClipTapped?()
+            self.onClipTapped?(trigger)
         })
         panel = created
         return created

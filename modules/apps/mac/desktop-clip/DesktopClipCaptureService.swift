@@ -4,8 +4,8 @@ import Carbon
 import FocalCore
 import Foundation
 
-/// Captures the frontmost app selection via lossless pasteboard double-buffering (`⌘C` + restore)
-/// with AX fallback, browser tab URL extraction, and `ClipAppAdapters` cleanup.
+/// Captures the frontmost app selection on `@MainActor` pasteboard access with lossless
+/// double-buffering (`⌘C` + restore), direct copy-trigger reads, AX fallback, and `ClipAppAdapters`.
 @MainActor
 final class DesktopClipCaptureService {
     private struct PasteboardPayload: Sendable {
@@ -13,9 +13,21 @@ final class DesktopClipCaptureService {
         var rtfData: Data?
         var plainText: String?
         var didCopyChange: Bool
+
+        var hasContent: Bool {
+            if let plainText, !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+            if let html, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+            return rtfData != nil
+        }
     }
 
-    func captureCurrentContext() async -> (result: DesktopClipCaptureResult, previousApp: NSRunningApplication?) {
+    func captureCurrentContext(
+        trigger: DesktopClipTriggerKind = .hotkey
+    ) async -> (result: DesktopClipCaptureResult, previousApp: NSRunningApplication?) {
         let frontApp = NSWorkspace.shared.frontmostApplication
         let appName = frontApp?.localizedName ?? "Desktop"
         let bundleId = frontApp?.bundleIdentifier ?? ""
@@ -23,31 +35,47 @@ final class DesktopClipCaptureService {
         let isSelf = bundleId == Bundle.main.bundleIdentifier
 
         let hasAx = DesktopClipAXReader.hasAccessibilityPermission(prompt: false)
-        let axInfo: DesktopClipAXInfo
+        let axTask: Task<DesktopClipAXInfo, Never>?
         if isSelf {
-            axInfo = DesktopClipAXInfo()
+            axTask = nil
         } else {
-            axInfo = await Task.detached(priority: .userInitiated) {
+            axTask = Task.detached(priority: .userInitiated) {
                 DesktopClipAXReader.readAccessibilityInfo(pid: pid, bundleId: bundleId, hasPermission: hasAx)
-            }.value
+            }
         }
 
         let pbPayload: PasteboardPayload
-        if isSelf {
-            pbPayload = Self.readCurrentPasteboardOnly()
+        if isSelf || trigger == .clipboardPopover {
+            pbPayload = readCurrentPasteboardOnly()
         } else {
-            pbPayload = await Task.detached(priority: .userInitiated) {
-                Self.waitForModifierKeysRelease(timeout: 0.22)
-                return Self.captureViaSimulatedCopy()
-            }.value
+            if trigger == .hotkey {
+                await waitForModifierKeysRelease(timeout: 0.22)
+            }
+            pbPayload = await captureViaSimulatedCopy()
         }
 
-        var html = pbPayload.html
-        if html == nil, let rtf = pbPayload.rtfData {
+        let axInfo: DesktopClipAXInfo
+        if let axTask {
+            axInfo = await axTask.value
+        } else {
+            axInfo = DesktopClipAXInfo()
+        }
+
+        var effectivePayload = pbPayload
+        if !effectivePayload.hasContent,
+           (axInfo.selectedText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+            let current = readCurrentPasteboardOnly()
+            if current.hasContent {
+                effectivePayload = current
+            }
+        }
+
+        var html = effectivePayload.html
+        if html == nil, let rtf = effectivePayload.rtfData {
             html = DesktopClipAXReader.rtfDataToHtml(rtf)
         }
 
-        var rawPlain = pbPayload.plainText ?? ""
+        var rawPlain = effectivePayload.plainText ?? ""
         var usedAxFallback = false
         if rawPlain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let axSel = axInfo.selectedText,
@@ -99,7 +127,7 @@ final class DesktopClipCaptureService {
         return (result, isSelf ? nil : frontApp)
     }
 
-    private nonisolated static func readCurrentPasteboardOnly() -> PasteboardPayload {
+    private func readCurrentPasteboardOnly() -> PasteboardPayload {
         let pb = NSPasteboard.general
         let html = pb.string(forType: .html)
         let rtf = pb.data(forType: .rtf)
@@ -107,52 +135,50 @@ final class DesktopClipCaptureService {
         return PasteboardPayload(html: html, rtfData: rtf, plainText: plain, didCopyChange: false)
     }
 
-    private nonisolated static func waitForModifierKeysRelease(timeout: TimeInterval) {
+    private func waitForModifierKeysRelease(timeout: TimeInterval) async {
         let deadline = Date().addingTimeInterval(timeout)
+        let relevant: CGEventFlags = [.maskAlternate, .maskShift, .maskControl]
         while Date() < deadline {
             let flags = CGEventSource.flagsState(.combinedSessionState)
-            let relevant: CGEventFlags = [.maskAlternate, .maskShift, .maskControl]
             if flags.intersection(relevant).isEmpty {
                 return
             }
-            Thread.sleep(forTimeInterval: 0.015)
+            try? await Task.sleep(nanoseconds: 15_000_000)
         }
     }
 
-    private nonisolated static func captureViaSimulatedCopy() -> PasteboardPayload {
+    private func captureViaSimulatedCopy() async -> PasteboardPayload {
         let pb = NSPasteboard.general
         let snapshot = DesktopClipPasteboardSnapshot.capture(from: pb)
         let beforeCount = pb.changeCount
 
-        postCommandC()
+        await Self.postCommandC()
 
-        let deadline = Date().addingTimeInterval(0.38)
+        let deadline = Date().addingTimeInterval(0.42)
         var changed = false
         while Date() < deadline {
             if pb.changeCount != beforeCount {
                 changed = true
                 break
             }
-            Thread.sleep(forTimeInterval: 0.012)
+            try? await Task.sleep(nanoseconds: 12_000_000)
         }
 
-        let payload: PasteboardPayload
         if changed {
-            payload = PasteboardPayload(
+            let payload = PasteboardPayload(
                 html: pb.string(forType: .html),
                 rtfData: pb.data(forType: .rtf),
                 plainText: pb.string(forType: .string),
                 didCopyChange: true
             )
             snapshot.restore(to: pb)
-        } else {
-            payload = PasteboardPayload(html: nil, rtfData: nil, plainText: nil, didCopyChange: false)
+            return payload
         }
-        return payload
+        return PasteboardPayload(html: nil, rtfData: nil, plainText: nil, didCopyChange: false)
     }
 
-    private nonisolated static func postCommandC() {
-        let source = CGEventSource(stateID: .hidSystemState)
+    private static func postCommandC() async {
+        let source = CGEventSource(stateID: .privateState)
         let keyCode = CGKeyCode(kVK_ANSI_C)
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
@@ -161,6 +187,7 @@ final class DesktopClipCaptureService {
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
         keyDown.post(tap: .cghidEventTap)
+        try? await Task.sleep(nanoseconds: 12_000_000)
         keyUp.post(tap: .cghidEventTap)
     }
 

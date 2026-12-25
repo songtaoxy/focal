@@ -33,6 +33,9 @@ final class DesktopClipPanelController: NSObject, NSWindowDelegate {
         hostingController?.rootView = rootView
 
         positionNearActiveScreen(targetPanel)
+        if targetPanel.isMiniaturized {
+            targetPanel.deminiaturize(nil)
+        }
         NSApp.activate(ignoringOtherApps: true)
         targetPanel.makeKeyAndOrderFront(nil)
         installEscapeMonitor()
@@ -40,7 +43,9 @@ final class DesktopClipPanelController: NSObject, NSWindowDelegate {
 
     func hide(restorePreviousApp: Bool = true) {
         removeEscapeMonitor()
-        panel?.orderOut(nil)
+        if let panel, panel.isVisible {
+            panel.orderOut(nil)
+        }
         if restorePreviousApp, let app = previousApp, !app.isTerminated {
             app.activate(options: [])
         }

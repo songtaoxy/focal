@@ -12,8 +12,13 @@ struct DesktopClipAXInfo: Sendable {
     var selectedRangeLocation: Int?
 }
 
-/// Thread-safe AXUIElement and browser AppleScript reader for macOS desktop clipping.
+/// Thread-safe AXUIElement and timeout-bounded browser AppleScript reader for macOS desktop clipping.
 enum DesktopClipAXReader: Sendable {
+    private static let axTimeoutSeconds: Float = 0.45
+    private static let appleScriptTimeoutSeconds: TimeInterval = 0.75
+    private static let manualAxLock = NSLock()
+    nonisolated(unsafe) private static var manualAxEnabledPIDs: Set<pid_t> = []
+
     private static let chromiumBundleIDs: Set<String> = [
         "com.google.antigravity", "com.todesktop.230313mzl4w4u92",
         "com.microsoft.vscode", "com.microsoft.vscodeinsiders",
@@ -45,13 +50,13 @@ enum DesktopClipAXReader: Sendable {
     static func readPassiveSelectedText(pid: pid_t, bundleId: String) -> String? {
         guard pid > 0, hasAccessibilityPermission(prompt: false) else { return nil }
         let appElement = AXUIElementCreateApplication(pid)
-        if isChromiumOrElectronApp(bundleId: bundleId) {
-            AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        }
+        AXUIElementSetMessagingTimeout(appElement, axTimeoutSeconds)
+        enableManualAccessibilityIfNeeded(appElement, pid: pid, bundleId: bundleId)
         guard let focused = copyElementAttribute(appElement, attr: kAXFocusedUIElementAttribute) else {
             return nil
         }
-        return copyStringAttribute(focused, attr: kAXSelectedTextAttribute)
+        AXUIElementSetMessagingTimeout(focused, axTimeoutSeconds)
+        return copySelectedText(from: focused)
     }
 
     static func readAccessibilityInfo(pid: pid_t, bundleId: String, hasPermission: Bool) -> DesktopClipAXInfo {
@@ -63,11 +68,11 @@ enum DesktopClipAXReader: Sendable {
         guard pid > 0, hasPermission else { return info }
 
         let appElement = AXUIElementCreateApplication(pid)
-        if isChromiumOrElectronApp(bundleId: bundleId) {
-            AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        }
+        AXUIElementSetMessagingTimeout(appElement, axTimeoutSeconds)
+        enableManualAccessibilityIfNeeded(appElement, pid: pid, bundleId: bundleId)
 
         if let window = copyElementAttribute(appElement, attr: kAXFocusedWindowAttribute) {
+            AXUIElementSetMessagingTimeout(window, axTimeoutSeconds)
             if info.windowTitle.isEmpty, let title = copyStringAttribute(window, attr: kAXTitleAttribute) {
                 info.windowTitle = title
             }
@@ -77,7 +82,8 @@ enum DesktopClipAXReader: Sendable {
         }
 
         if let focused = copyElementAttribute(appElement, attr: kAXFocusedUIElementAttribute) {
-            info.selectedText = copyStringAttribute(focused, attr: kAXSelectedTextAttribute)
+            AXUIElementSetMessagingTimeout(focused, axTimeoutSeconds)
+            info.selectedText = copySelectedText(from: focused)
             if let value = copyStringAttribute(focused, attr: kAXValueAttribute), value.count <= 40_000 {
                 info.surroundingText = value
             }
@@ -98,6 +104,19 @@ enum DesktopClipAXReader: Sendable {
             documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
         ) else { return nil }
         return String(data: htmlData, encoding: .utf8)
+    }
+
+    private static func enableManualAccessibilityIfNeeded(_ appElement: AXUIElement, pid: pid_t, bundleId: String) {
+        guard isChromiumOrElectronApp(bundleId: bundleId) else { return }
+        manualAxLock.lock()
+        let alreadyAttempted = manualAxEnabledPIDs.contains(pid)
+        if !alreadyAttempted {
+            manualAxEnabledPIDs.insert(pid)
+        }
+        manualAxLock.unlock()
+        if !alreadyAttempted {
+            AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        }
     }
 
     private static func readBrowserTabInfo(bundleId: String) -> (url: String, title: String)? {
@@ -127,14 +146,67 @@ enum DesktopClipAXReader: Sendable {
             scriptSource = nil
         }
 
-        guard let source = scriptSource, let script = NSAppleScript(source: source) else { return nil }
-        var errorDict: NSDictionary?
-        let descriptor = script.executeAndReturnError(&errorDict)
-        guard errorDict == nil, let combined = descriptor.stringValue, !combined.isEmpty else { return nil }
+        guard let source = scriptSource,
+              let combined = runOsascriptWithTimeout(source, timeout: appleScriptTimeoutSeconds),
+              !combined.isEmpty else { return nil }
         let parts = combined.components(separatedBy: "\n")
         let url = parts.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return url.isEmpty ? nil : (url, title)
+    }
+
+    private static func runOsascriptWithTimeout(_ source: String, timeout: TimeInterval) -> String? {
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", source]
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if process.isRunning {
+            process.terminate()
+            return nil
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func copySelectedText(from focused: AXUIElement) -> String? {
+        if let direct = copyStringAttribute(focused, attr: kAXSelectedTextAttribute),
+           !direct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return direct
+        }
+        var rangeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(focused, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
+              let rangeValue, CFGetTypeID(rangeValue) == AXValueGetTypeID() else {
+            return nil
+        }
+        let axRange = unsafeDowncast(rangeValue as AnyObject, to: AXValue.self)
+        var cfRange = CFRange(location: 0, length: 0)
+        guard AXValueGetValue(axRange, .cfRange, &cfRange), cfRange.length > 0 else {
+            return nil
+        }
+        var paramValue: CFTypeRef?
+        if AXUIElementCopyParameterizedAttributeValue(
+            focused,
+            kAXStringForRangeParameterizedAttribute as CFString,
+            axRange,
+            &paramValue
+        ) == .success, let str = paramValue as? String, !str.isEmpty {
+            return str
+        }
+        return nil
     }
 
     private static func copyElementAttribute(_ element: AXUIElement, attr: String) -> AXUIElement? {

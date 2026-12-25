@@ -202,6 +202,7 @@ final class DesktopClipViewModel: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(markdown, forType: .string)
+        NotificationCenter.default.post(name: DesktopClipCoordinator.didWritePasteboardNotification, object: nil)
         errorMessage = nil
         savedStatusMessage = "已复制完整 Markdown 到剪贴板"
     }

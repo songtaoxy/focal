@@ -3,6 +3,13 @@ import AppKit
 import FocalCore
 import Foundation
 
+/// Trigger origin that initiated a desktop clip capture.
+enum DesktopClipTriggerKind: Sendable {
+    case hotkey
+    case selectionPopover
+    case clipboardPopover
+}
+
 /// Captured desktop selection payload ready for the floating clip panel.
 struct DesktopClipCaptureResult: Sendable {
     var sourceMeta: ClipSourceMeta
