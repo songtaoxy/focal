@@ -30,6 +30,7 @@ public struct TaskFilePatch: Sendable, Equatable, Hashable, Codable {
     public let clearArchivedFrom: Bool
     public let newBodyMarkdown: String?
     public let newUpdated: String?
+    public let managementPatch: TaskManagementPatch?
 
     public init(
         newTitle: String? = nil,
@@ -59,7 +60,8 @@ public struct TaskFilePatch: Sendable, Equatable, Hashable, Codable {
         newArchivedFrom: String? = nil,
         clearArchivedFrom: Bool = false,
         newBodyMarkdown: String? = nil,
-        newUpdated: String? = nil
+        newUpdated: String? = nil,
+        managementPatch: TaskManagementPatch? = nil
     ) {
         self.newTitle = newTitle
         self.newStatus = newStatus
@@ -89,5 +91,6 @@ public struct TaskFilePatch: Sendable, Equatable, Hashable, Codable {
         self.clearArchivedFrom = clearArchivedFrom
         self.newBodyMarkdown = newBodyMarkdown
         self.newUpdated = newUpdated
+        self.managementPatch = managementPatch
     }
 }

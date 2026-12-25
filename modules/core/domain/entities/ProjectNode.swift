@@ -23,6 +23,7 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
     public let parentProjectID: String?
     public let mountID: String?
     public let recordKind: FocalRecordKind
+    public let management: ProjectManagementMeta?
 
     public init(
         projectPath: String,
@@ -43,7 +44,8 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
         projectID: String? = nil,
         parentProjectID: String? = nil,
         mountID: String? = nil,
-        recordKind: FocalRecordKind = .task
+        recordKind: FocalRecordKind = .task,
+        management: ProjectManagementMeta? = nil
     ) {
         let normalized = Self.normalizePath(projectPath)
         let components = normalized.split(separator: "/").map(String.init)
@@ -76,12 +78,14 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
         self.parentProjectID = parentProjectID
         self.mountID = mountID
         self.recordKind = recordKind
+        self.management = (management?.isEmpty == true) ? nil : management
     }
 
     private enum CodingKeys: String, CodingKey {
         case projectPath, parentPath, depth, slug, title, status, orderKey, icon
         case customColumns, bodyMarkdown, hasMetaFile, metaMtime, frontmatter
         case lineEnding, rawFrontmatter, projectID, parentProjectID, mountID, recordKind
+        case management
     }
 
     public init(from decoder: Decoder) throws {
@@ -105,6 +109,8 @@ public struct ProjectNode: Sendable, Equatable, Hashable, Codable, Identifiable 
         self.parentProjectID = try c.decodeIfPresent(String.self, forKey: .parentProjectID)
         self.mountID = try c.decodeIfPresent(String.self, forKey: .mountID)
         self.recordKind = try c.decodeIfPresent(FocalRecordKind.self, forKey: .recordKind) ?? .task
+        let decodedMgmt = try c.decodeIfPresent(ProjectManagementMeta.self, forKey: .management)
+        self.management = (decodedMgmt?.isEmpty == true) ? nil : decodedMgmt
     }
 
     public var area: String {
