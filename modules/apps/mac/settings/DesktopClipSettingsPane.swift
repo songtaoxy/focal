@@ -7,6 +7,16 @@ import SwiftUI
 struct DesktopClipSettingsPane: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var desktopClip: DesktopClipCoordinator
+    @State private var vaultClipSubdirDraft: String = ""
+
+    private var activeVault: VaultDescriptor? { coordinator.activeVault }
+
+    private var activeClipURL: URL? {
+        if let vault = activeVault, let target = coordinator.resolvedClipTargetURL(for: vault) {
+            return target
+        }
+        return coordinator.clipVaultLocation?.rootURL
+    }
 
     var body: some View {
         Form {
@@ -33,25 +43,55 @@ struct DesktopClipSettingsPane: View {
             }
 
             Section("保存目录与组织方式") {
-                LabeledContent("当前剪藏位置") {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(coordinator.clipVaultLocation?.displayPath ?? "默认目录")
-                            .font(.caption.monospaced())
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if let badge = coordinator.clipVaultLocation?.kind.badgeTitle {
-                            Text(badge).font(.caption2).foregroundStyle(.secondary)
+                if let vault = activeVault {
+                    let targetMount = coordinator.resolvedClipTargetMount(for: vault)
+                    LabeledContent("当前 Vault 剪藏位置") {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(activeClipURL?.path ?? vault.clipSubdirectory)
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text("库：\(vault.name) · 挂载：\(targetMount?.name ?? "主目录")")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                }
-                HStack(spacing: 8) {
-                    Button("选择目录…") { chooseCustomFolder() }
-                    Button("在 Finder 中打开") { openClipFolderInFinder() }
-                    Spacer()
-                    Button("恢复默认目录", role: .destructive) {
-                        Task {
-                            _ = await coordinator.resetClipVaultFolder()
-                            await desktopClip.reloadSettings()
+                    HStack(spacing: 8) {
+                        TextField("Vault 剪藏子路径", text: $vaultClipSubdirDraft)
+                            .font(.body.monospaced())
+                            .onSubmit { applyVaultClipSubdirectory(vault) }
+                        Button("应用子路径") { applyVaultClipSubdirectory(vault) }
+                            .controlSize(.small)
+                            .disabled(VaultDescriptor.normalizeSubdirectory(vaultClipSubdirDraft) == vault.clipSubdirectory)
+                    }
+                    HStack(spacing: 8) {
+                        Button("在 Finder 中打开") { openClipFolderInFinder() }
+                        Spacer()
+                        Text("切换目标挂载请前往「库与目录」")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    LabeledContent("当前剪藏位置") {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(coordinator.clipVaultLocation?.displayPath ?? "默认目录")
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if let badge = coordinator.clipVaultLocation?.kind.badgeTitle {
+                                Text(badge).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Button("选择目录…") { chooseCustomFolder() }
+                        Button("在 Finder 中打开") { openClipFolderInFinder() }
+                        Spacer()
+                        Button("恢复默认目录", role: .destructive) {
+                            Task {
+                                _ = await coordinator.resetClipVaultFolder()
+                                await desktopClip.reloadSettings()
+                            }
                         }
                     }
                 }
@@ -77,9 +117,19 @@ struct DesktopClipSettingsPane: View {
         .formStyle(.grouped)
         .navigationTitle("桌面剪藏")
         .task {
+            vaultClipSubdirDraft = activeVault?.clipSubdirectory ?? VaultDescriptor.defaultClipSubdirectory
             desktopClip.refreshAccessibilityPermission()
             await desktopClip.reloadSettings()
         }
+        .onChange(of: activeVault?.clipSubdirectory) { _, next in
+            if let next { vaultClipSubdirDraft = next }
+        }
+    }
+
+    private func applyVaultClipSubdirectory(_ vault: VaultDescriptor) {
+        let normalized = VaultDescriptor.normalizeSubdirectory(vaultClipSubdirDraft)
+        vaultClipSubdirDraft = normalized
+        Task { await coordinator.updateVaultClipSubdirectory(vaultID: vault.id, subdirectory: normalized) }
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<ClipSettings, Value>) -> Binding<Value> {
@@ -109,7 +159,7 @@ struct DesktopClipSettingsPane: View {
     }
 
     private func openClipFolderInFinder() {
-        if let url = coordinator.clipVaultLocation?.rootURL {
+        if let url = activeClipURL {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
