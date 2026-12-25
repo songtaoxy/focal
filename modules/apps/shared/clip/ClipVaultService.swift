@@ -51,7 +51,14 @@ public actor ClipVaultService {
                 displayPath: overrideRootURL.path
             )
         }
+        if let active = resolveActiveVaultLocation() {
+            return active.location
+        }
         return locationResolver.resolve(subfolderName: loadSettings().subfolderName)
+    }
+
+    func currentSecurityScopeURL() -> URL {
+        resolveActiveVaultLocation()?.scopeURL ?? currentLocation().rootURL
     }
 
     @discardableResult
@@ -78,8 +85,9 @@ public actor ClipVaultService {
             slugOverride: request.slugOverride
         )
         let loc = currentLocation()
-        let accessed = loc.rootURL.startAccessingSecurityScopedResource()
-        defer { if accessed { loc.rootURL.stopAccessingSecurityScopedResource() } }
+        let scopeURL = currentSecurityScopeURL()
+        let accessed = scopeURL.startAccessingSecurityScopedResource()
+        defer { if accessed { scopeURL.stopAccessingSecurityScopedResource() } }
 
         let fullPreview = ClipAtomicVaultWriter.previewTargetPath(
             rootURL: loc.rootURL,
@@ -156,8 +164,9 @@ public actor ClipVaultService {
         let bodyHash = ClipDeduplicator.computeNormalizedBodyHash(fromDocument: document)
 
         let loc = currentLocation()
-        let accessed = loc.rootURL.startAccessingSecurityScopedResource()
-        defer { if accessed { loc.rootURL.stopAccessingSecurityScopedResource() } }
+        let scopeURL = currentSecurityScopeURL()
+        let accessed = scopeURL.startAccessingSecurityScopedResource()
+        defer { if accessed { scopeURL.stopAccessingSecurityScopedResource() } }
 
         let entries = loadDedupEntries()
         if !allowDuplicateOverride {

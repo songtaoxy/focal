@@ -31,6 +31,12 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var pendingCaptureDraft: String?
     @Published public internal(set) var pendingClipRoute: FocalClipRouteRequest?
     @Published public internal(set) var registeredSpaces: [SpaceDescriptor] = []
+    @Published public internal(set) var registeredVaults: [VaultDescriptor] = []
+    @Published public internal(set) var activeVault: VaultDescriptor?
+    @Published public internal(set) var vaultMountStates: [String: VaultMountBookmarkState] = [:]
+    @Published public internal(set) var vaultFilterConfig: VaultFilterConfig = .defaultGlobal
+    @Published public internal(set) var vaultClipRecords: [TaskFileDocument] = []
+    @Published public internal(set) var vaultDiagnostics: [String] = []
     @Published public internal(set) var backgroundSpaceChanges: [SpaceRegistryChangeEvent] = []
     @Published public internal(set) var activeTimerAnchor: AnchorID?
     @Published public internal(set) var activeTimerEndsAt: Date?
@@ -228,6 +234,7 @@ public final class AppCoordinator: ObservableObject {
         }
         await refreshActiveView()
         await refreshUndoState()
+        if activeVault != nil { await refreshClipRecords() }
     }
 
     func refreshUndoState() async {
