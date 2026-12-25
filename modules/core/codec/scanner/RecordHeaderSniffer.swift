@@ -11,37 +11,47 @@ public enum RecordHeaderSniffResult: Sendable, Equatable, Hashable {
     case matched(kind: FocalRecordKind, id: String?, parentID: String?)
 }
 
+/// Rich YAML v2 header preview extracted from at most the first 1024 bytes via zero-copy `pread`.
+public struct RecordHeaderSniffV2: Sendable, Equatable, Hashable {
+    public let kind: FocalRecordKind
+    public let schemaVersion: Int?
+    public let id: String?
+    public let projectID: String?
+    public let parentID: String?
+    public let code: String?
+    public let title: String?
+
+    public init(
+        kind: FocalRecordKind,
+        schemaVersion: Int? = nil,
+        id: String? = nil,
+        projectID: String? = nil,
+        parentID: String? = nil,
+        code: String? = nil,
+        title: String? = nil
+    ) {
+        self.kind = kind
+        self.schemaVersion = schemaVersion
+        self.id = id
+        self.projectID = projectID
+        self.parentID = parentID
+        self.code = code
+        self.title = title
+    }
+}
+
 /// Zero-copy POSIX `pread` sniffer inspecting only the first 1024 bytes of a `.md` file.
 public enum RecordHeaderSniffer: Sendable {
     public static let headerByteLimit = 1024
 
     /// Reads at most 1KB via POSIX `pread` without allocating a full-file buffer or String.
     public static func sniff(url: URL) -> RecordHeaderSniffResult {
-        let fd = url.withUnsafeFileSystemRepresentation { path -> Int32 in
-            guard let path else { return -1 }
-            return open(path, O_RDONLY)
-        }
-        guard fd >= 0 else { return .none }
-        defer { close(fd) }
+        withHeaderBytes(url: url) { sniff(bytes: $0) } ?? .none
+    }
 
-        return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: headerByteLimit) { raw in
-            guard let base = raw.baseAddress else { return .none }
-            var total = 0
-            while total < headerByteLimit {
-                let n = pread(fd, base.advanced(by: total), headerByteLimit - total, off_t(total))
-                if n > 0 {
-                    total += n
-                } else if n == 0 {
-                    break
-                } else if errno == EINTR {
-                    continue
-                } else {
-                    return .none
-                }
-            }
-            guard total > 0 else { return .none }
-            return sniff(bytes: UnsafeBufferPointer(start: base, count: total))
-        }
+    /// Reads at most 1KB via POSIX `pread` and returns rich YAML v2 header metadata when matched.
+    public static func sniffV2(url: URL) -> RecordHeaderSniffV2? {
+        withHeaderBytes(url: url) { sniffV2(bytes: $0) } ?? nil
     }
 
     /// Sniffs the first 1KB of an in-memory `Data` payload.
@@ -53,67 +63,107 @@ public enum RecordHeaderSniffer: Sendable {
         }
     }
 
+    /// Sniffs rich YAML v2 header metadata from at most the first 1KB of `Data`.
+    public static func sniffV2(data: Data) -> RecordHeaderSniffV2? {
+        let count = min(data.count, headerByteLimit)
+        guard count > 0 else { return nil }
+        return data.prefix(count).withUnsafeBytes { raw in
+            sniffV2(bytes: raw.bindMemory(to: UInt8.self))
+        }
+    }
+
     /// Pure byte-slice sniffer over at most `headerByteLimit` bytes; zero interference with plain notes.
     public static func sniff(bytes: UnsafeBufferPointer<UInt8>) -> RecordHeaderSniffResult {
-        let n = min(bytes.count, headerByteLimit)
-        guard n >= 4, let base = bytes.baseAddress else { return .none }
+        guard let v2 = sniffV2(bytes: bytes) else { return .none }
+        return .matched(kind: v2.kind, id: v2.id, parentID: v2.projectID ?? v2.parentID)
+    }
 
-        var cursor = 0
-        if n >= 3 && base[0] == 0xEF && base[1] == 0xBB && base[2] == 0xBF {
-            cursor = 3
-        }
-        guard let openEnd = matchDelimiterLine(base: base, start: cursor, limit: n) else {
-            return .none
-        }
+    /// Pure byte-slice YAML v2 sniffer over at most `headerByteLimit` bytes.
+    public static func sniffV2(bytes: UnsafeBufferPointer<UInt8>) -> RecordHeaderSniffV2? {
+        let n = min(bytes.count, headerByteLimit)
+        guard n >= 4, let base = bytes.baseAddress else { return nil }
+        var cursor = (n >= 3 && base[0] == 0xEF && base[1] == 0xBB && base[2] == 0xBF) ? 3 : 0
+        guard let openEnd = matchDelimiterLine(base: base, start: cursor, limit: n) else { return nil }
         cursor = openEnd
 
-        var hasTask = false
-        var hasClip = false
-        var parsedID: String?
-        var parsedParentID: String?
-        var sawYAMLKey = false
+        var hasTask = false; var hasClip = false; var sawYAMLKey = false; var hasProjectIDKey = false
+        var schemaVersion: Int?; var parsedID: String?; var parsedProjectID: String?
+        var parsedParentID: String?; var parsedLegacyParent: String?; var parsedCode: String?; var parsedTitle: String?
 
         while cursor < n {
             let lineEnd = findLineEnd(base: base, start: cursor, limit: n)
             let contentEnd = stripTrailingCR(base: base, start: cursor, lineEnd: lineEnd)
             let (tStart, tEnd) = trimASCIIWhitespace(base: base, start: cursor, end: contentEnd)
-
-            if isTripleDash(base: base, start: tStart, end: tEnd) {
-                break
-            }
-            if tStart < tEnd && base[tStart] != 0x23 { // non-empty, non-comment
-                let isIndented = base[cursor] == 0x20 || base[cursor] == 0x09
-                if !isIndented {
-                    guard let colonIdx = findByte(0x3A, base: base, start: tStart, end: tEnd),
-                          colonIdx > tStart else {
-                        return .none
+            if isTripleDash(base: base, start: tStart, end: tEnd) { break }
+            if tStart < tEnd && base[tStart] != 0x23 {
+                if base[cursor] != 0x20 && base[cursor] != 0x09 {
+                    guard let colonIdx = findByte(0x3A, base: base, start: tStart, end: tEnd), colonIdx > tStart else {
+                        if lineEnd == n && n == headerByteLimit { break }
+                        return nil
                     }
                     sawYAMLKey = true
                     let (kStart, kEnd) = trimASCIIWhitespace(base: base, start: tStart, end: colonIdx)
                     let (vStart, vEnd) = stripQuotesAndComment(base: base, start: colonIdx + 1, end: tEnd)
-
                     if equalsASCII(base, start: kStart, end: kEnd, literal: "task") {
                         if isFlagY(base, start: vStart, end: vEnd) { hasTask = true }
                     } else if equalsASCII(base, start: kStart, end: kEnd, literal: "clip") {
                         if isFlagY(base, start: vStart, end: vEnd) { hasClip = true }
+                    } else if equalsASCII(base, start: kStart, end: kEnd, literal: "schema_v") {
+                        schemaVersion = nonEmptyNullFiltered(base, start: vStart, end: vEnd).flatMap(Int.init)
                     } else if equalsASCII(base, start: kStart, end: kEnd, literal: "id") {
                         parsedID = nonEmptyNullFiltered(base, start: vStart, end: vEnd)
+                    } else if equalsASCII(base, start: kStart, end: kEnd, literal: "project_id") {
+                        hasProjectIDKey = true
+                        parsedProjectID = nonEmptyNullFiltered(base, start: vStart, end: vEnd)
                     } else if equalsASCII(base, start: kStart, end: kEnd, literal: "parent_id") {
                         parsedParentID = nonEmptyNullFiltered(base, start: vStart, end: vEnd)
+                    } else if equalsASCII(base, start: kStart, end: kEnd, literal: "parent") {
+                        parsedLegacyParent = nonEmptyNullFiltered(base, start: vStart, end: vEnd)
+                    } else if equalsASCII(base, start: kStart, end: kEnd, literal: "code") {
+                        parsedCode = nonEmptyNullFiltered(base, start: vStart, end: vEnd)
+                    } else if equalsASCII(base, start: kStart, end: kEnd, literal: "title") {
+                        parsedTitle = nonEmptyNullFiltered(base, start: vStart, end: vEnd)
                     }
                 }
             }
             cursor = lineEnd < n ? lineEnd + 1 : n
         }
 
-        guard sawYAMLKey else { return .none }
-        if hasTask {
-            return .matched(kind: .task, id: parsedID, parentID: parsedParentID)
+        guard sawYAMLKey else { return nil }
+        let kind: FocalRecordKind = hasTask ? .task : (hasClip ? .clip : .task)
+        guard hasTask || hasClip else { return nil }
+        let isV2 = hasProjectIDKey || (schemaVersion ?? 1) >= 2
+        return RecordHeaderSniffV2(
+            kind: kind,
+            schemaVersion: schemaVersion,
+            id: parsedID,
+            projectID: isV2 ? parsedProjectID : parsedParentID,
+            parentID: isV2 ? (parsedParentID ?? parsedLegacyParent) : parsedLegacyParent,
+            code: parsedCode,
+            title: parsedTitle
+        )
+    }
+
+    private static func withHeaderBytes<T>(url: URL, _ body: (UnsafeBufferPointer<UInt8>) -> T) -> T? {
+        let fd = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+            guard let path else { return -1 }
+            return open(path, O_RDONLY)
         }
-        if hasClip {
-            return .matched(kind: .clip, id: parsedID, parentID: parsedParentID)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: headerByteLimit) { raw in
+            guard let base = raw.baseAddress else { return nil }
+            var total = 0
+            while total < headerByteLimit {
+                let n = pread(fd, base.advanced(by: total), headerByteLimit - total, off_t(total))
+                if n > 0 { total += n }
+                else if n == 0 { break }
+                else if errno == EINTR { continue }
+                else { return nil }
+            }
+            guard total > 0 else { return nil }
+            return body(UnsafeBufferPointer(start: base, count: total))
         }
-        return .none
     }
 
     @inline(__always)
