@@ -49,52 +49,12 @@ final class LeafRollupQuery {
                         message: String(cString: sqlite3_errmsg(db))
                     )
                 }
-                let rawLabel = SQLiteConnection.columnString(stmt, at: 0)
-                let label: String
-                if groupBy == .priority {
-                    switch rawLabel {
-                    case "0": label = "p0"
-                    case "1": label = "p1"
-                    case "2": label = "p2"
-                    case "3": label = "p3"
-                    default: label = "(none)"
-                    }
-                } else {
-                    label = rawLabel
-                }
-                result.append(TaskGroupRollup(
-                    groupLabel: label,
-                    totalCount: Int(sqlite3_column_int64(stmt, 1)),
-                    leafCount: Int(sqlite3_column_int64(stmt, 2)),
-                    doneLeafCount: Int(sqlite3_column_int64(stmt, 3)),
-                    estimatedMinutesSum: Int(sqlite3_column_int64(stmt, 4)),
-                    actualMinutesSum: Int(sqlite3_column_int64(stmt, 5))
-                ))
+                result.append(readRollupRow(stmt: stmt, groupBy: groupBy))
             }
             return result
         }
 
-        var totalCount = 0
-        var leafCount = 0
-        var doneLeafCount = 0
-        var estSum = 0
-        var actSum = 0
-        for g in groups {
-            totalCount += g.totalCount
-            leafCount += g.leafCount
-            doneLeafCount += g.doneLeafCount
-            estSum += g.estimatedMinutesSum
-            actSum += g.actualMinutesSum
-        }
-
-        let total = TaskGroupRollup(
-            groupLabel: "all",
-            totalCount: totalCount,
-            leafCount: leafCount,
-            doneLeafCount: doneLeafCount,
-            estimatedMinutesSum: estSum,
-            actualMinutesSum: actSum
-        )
+        let total = combineTotalRollup(groups: groups)
         return (groupBy == .none ? [] : groups, total)
     }
 
@@ -174,13 +134,11 @@ final class LeafRollupQuery {
         groupBy: TaskGroupKey,
         whereSQL: String
     ) -> (sql: String, extraBindings: [SQLiteBindValue]) {
-        let aggCols = """
-            COUNT(*),
-            COALESCE(SUM(t.is_leaf), 0),
-            COALESCE(SUM(t.leaf_done), 0),
-            COALESCE(SUM(t.leaf_est), 0),
-            COALESCE(SUM(t.leaf_act), 0)
-            """
+        let aggCols = Self.aggregateColumnsSQL
+
+        if let managementSQL = managementGroupSQL(groupBy: groupBy, aggCols: aggCols, whereSQL: whereSQL) {
+            return managementSQL
+        }
 
         switch groupBy {
         case .none:
@@ -205,6 +163,8 @@ final class LeafRollupQuery {
                 "SELECT t.section, \(aggCols) FROM tasks t \(whereSQL) GROUP BY t.section ORDER BY t.section;",
                 []
             )
+        case .owner, .type, .milestone:
+            return ("SELECT 'all', \(aggCols) FROM tasks t \(whereSQL);", [])
         case let .customColumn(columnKey):
             return (
                 """

@@ -2,7 +2,7 @@ import Foundation
 
 /// Versioned schema DDL and idempotent migration runner for the derived SQLite index.
 enum SchemaMigrations {
-    static let currentVersion: Int64 = 3
+    static let currentVersion: Int64 = 4
 
     static func migrateIfNeeded(connection: SQLiteConnection) throws {
         let existingVersion = try connection.querySingleInt64("PRAGMA user_version;")
@@ -19,6 +19,9 @@ enum SchemaMigrations {
             }
             if existingVersion < 3 {
                 try applyV3Vault(connection: connection)
+            }
+            if existingVersion < 4 {
+                try applyV4Management(connection: connection)
             }
             try connection.execute("PRAGMA user_version = \(currentVersion);")
             try connection.execute(
