@@ -2,6 +2,7 @@ REPO_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 GENERATED_DIR := $(REPO_ROOT)/ops/.generated
 CONFIG ?= debug
 CLI_BIN_DIR ?= $(HOME)/.local/bin
+DONUT_ROOT ?= $(shell if [ -d "$(REPO_ROOT)/../donut/modules" ]; then cd "$(REPO_ROOT)/../donut" && pwd; elif [ -d "$(REPO_ROOT)/../../../donut/modules" ]; then cd "$(REPO_ROOT)/../../../donut" && pwd; fi)
 
 .PHONY: lint test-core generate verify build-mac-clt build-mac build-ios build start stop clean install-cli clean-generated
 
@@ -12,7 +13,12 @@ test-core:
 	swift test --package-path "$(REPO_ROOT)/modules"
 
 generate:
+	@if [ -z "$(DONUT_ROOT)" ] || [ ! -f "$(DONUT_ROOT)/Package.swift" ]; then \
+		echo "Error: Donut repository not found (set DONUT_ROOT=/path/to/donut)." >&2; \
+		exit 1; \
+	fi
 	mkdir -p "$(GENERATED_DIR)"
+	ln -sfn "$(DONUT_ROOT)" "$(GENERATED_DIR)/DonutPkg"
 	swift "$(REPO_ROOT)/ops/release/FocalIcon.swift" "$(GENERATED_DIR)/Focal.xcassets"
 	xcodegen generate --spec "$(REPO_ROOT)/ops/xcodegen/project.yml" --project "$(GENERATED_DIR)"
 

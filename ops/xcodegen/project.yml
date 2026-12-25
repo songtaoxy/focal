@@ -10,6 +10,10 @@ configFiles:
   Debug: ../config/base.xcconfig
   Release: ../config/base.xcconfig
 
+packages:
+  Donut:
+    path: ../.generated/DonutPkg
+
 targets:
   FocalCore:
     type: framework
@@ -42,6 +46,8 @@ targets:
     dependencies:
       - target: FocalCore_macOS
       - target: FocalDesign_macOS
+      - package: Donut
+        product: DonutKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -74,6 +80,8 @@ targets:
     dependencies:
       - target: FocalCore_iOS
       - target: FocalDesign_iOS
+      - package: Donut
+        product: DonutKit
       - target: FocalClipShareExtension
         embed: true
     info:

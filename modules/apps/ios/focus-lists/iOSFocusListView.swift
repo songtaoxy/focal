@@ -16,6 +16,7 @@ struct iOSFocusListView: View {
 
     @State private var selectedPresetID: String = ViewSpec.defaultTodayFocus.id
     @State private var isImportingRepo = false
+    @State private var isDonutSettingsPresented = false
 
     var body: some View {
         NavigationStack {
@@ -139,6 +140,9 @@ struct iOSFocusListView: View {
                             Label("重做", systemImage: "arrow.uturn.forward")
                         }
                         .disabled(!coordinator.canRedo)
+                        Button { FocalHaptics.playSelectionTick(); isDonutSettingsPresented = true } label: {
+                            Label("AI 模型与隐私设置", systemImage: "sparkles")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -155,6 +159,13 @@ struct iOSFocusListView: View {
             }
             .sheet(isPresented: $coordinator.isCreateTaskPresented) {
                 iOSNewTaskSheet(coordinator: coordinator)
+            }
+            .sheet(isPresented: $isDonutSettingsPresented) {
+                NavigationStack {
+                    FocalDonutSettingsView(store: .shared)
+                        .navigationTitle("AI 模型与隐私")
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { isDonutSettingsPresented = false } } }
+                }
             }
             .onChange(of: coordinator.selectedViewSpec?.id) { _, newID in
                 if !coordinator.isAnalyticsSelected, let newID, selectedPresetID != newID {

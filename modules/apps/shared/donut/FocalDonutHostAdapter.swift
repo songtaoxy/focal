@@ -1,0 +1,106 @@
+import Foundation
+import FocalCore
+import DonutKit
+
+/// Bridges `AppCoordinator` selection/tasks with `DonutHostAdapter` context capture and undoable write-backs.
+@MainActor
+public final class FocalDonutHostAdapter: DonutHostAdapter {
+    public nonisolated let hostID: DonutHostID = .focal
+    public nonisolated let capabilities: DonutHostCapabilities = [.createTasks, .insertContent, .replaceSelection]
+
+    private weak var coordinator: AppCoordinator?
+
+    public init(coordinator: AppCoordinator) {
+        self.coordinator = coordinator
+    }
+
+    public func captureContext(for trigger: DonutTrigger) async throws -> DonutContextEnvelope {
+        if let selectedAnchor = coordinator?.editingTaskAnchor ?? coordinator?.highlightedTaskAnchor,
+           let task = coordinator?.taskNode(for: selectedAnchor) {
+            let isPrivate = Self.isPrivateTask(task)
+            let notesBlock = task.notes.isEmpty ? "" : "\n" + task.notes.joined(separator: "\n")
+            let selection = "\(task.title)\(notesBlock)"
+            return DonutContextEnvelope(
+                hostID: .focal,
+                privacy: isPrivate ? .localOnly : .standard,
+                preferredSlot: isPrivate ? .local : .balanced,
+                selectionText: selection,
+                metadata: [
+                    "anchorID": task.anchorID.rawValue,
+                    "projectPath": task.projectPath,
+                    "mode": "patch_task",
+                    "trigger": trigger.rawValue,
+                ]
+            )
+        }
+
+        let visibleTasks = (coordinator?.searchResults ?? coordinator?.snapshot?.tasks ?? [])
+            .filter { !Self.isPrivateTask($0) }
+            .prefix(10)
+        let summary = visibleTasks.map { "- \($0.status.dslToken) \($0.title)" }.joined(separator: "\n")
+        return DonutContextEnvelope(
+            hostID: .focal,
+            privacy: .standard,
+            preferredSlot: trigger == .commandOrb ? .fast : .balanced,
+            selectionText: summary.isEmpty ? nil : summary,
+            metadata: ["mode": "create_tasks", "trigger": trigger.rawValue]
+        )
+    }
+
+    public func applyProposal(_ proposal: DonutWriteProposal) async throws -> DonutApplyReceipt {
+        guard let coordinator else {
+            return DonutApplyReceipt(applied: false, undoDescription: "工作区未就绪")
+        }
+
+        if let targetID = proposal.targetID, targetID.hasPrefix("patch:") {
+            let rawAnchor = String(targetID.dropFirst("patch:".count))
+            guard let anchorID = AnchorID(rawValue: rawAnchor) else {
+                return DonutApplyReceipt(applied: false, undoDescription: "无效的任务锚点标识")
+            }
+            let lines = Self.extractTaskLines(from: proposal.content)
+            guard let updatedTitle = lines.first, !updatedTitle.isEmpty else {
+                return DonutApplyReceipt(applied: false, undoDescription: "未解析到有效的任务标题")
+            }
+            let ok = await coordinator.patchTask(
+                TaskLinePatch(anchorID: anchorID, newTitle: updatedTitle),
+                label: proposal.summary
+            )
+            return DonutApplyReceipt(applied: ok, undoDescription: ok ? "已更新任务（支持 ⌘Z 撤销）" : "更新任务失败")
+        }
+
+        let lines = Self.extractTaskLines(from: proposal.content)
+        var createdCount = 0
+        for title in lines {
+            if await coordinator.createTask(TaskCreateDraft(title: title, projectPath: coordinator.selectedProjectPath)) != nil {
+                createdCount += 1
+            }
+        }
+        return DonutApplyReceipt(
+            applied: createdCount > 0,
+            undoDescription: createdCount > 0 ? "已入箱 \(createdCount) 条任务（支持 ⌘Z 撤销）" : "未生成可入箱的任务"
+        )
+    }
+
+    public static func isPrivateTask(_ task: TaskNode) -> Bool {
+        if task.meta.requiresPrivacyCircuitBreaker { return true }
+        let combined = (task.rawLine + " " + task.title).lowercased()
+        return combined.contains("#private") || combined.contains("@local")
+    }
+
+    public static func extractTaskLines(from raw: String) -> [String] {
+        raw.components(separatedBy: .newlines).compactMap { line in
+            var s = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !s.isEmpty else { return nil }
+            for prefix in ["- [ ] ", "- [x] ", "- [X] ", "- [-] ", "- [>] ", "- ", "* "] {
+                if s.hasPrefix(prefix) {
+                    s = String(s.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                    break
+                }
+            }
+            if let range = s.range(of: #"^\d+[\.\)]\s+"#, options: .regularExpression) {
+                s = String(s[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            }
+            return s.isEmpty ? nil : s
+        }
+    }
+}
