@@ -1,0 +1,369 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://focal.local/schemas/task-frontmatter.schema.json",
+  "title": "Focal Task Frontmatter Specification (YAML v2)",
+  "description": "Schema contract for task: Y Markdown Frontmatter across L0/L1/L2 and 9 semantic domains. Keys use lowercase snake_case; project_id and parent_id are orthogonal; unknown top-level keys pass through losslessly.",
+  "x-focal-schema-version": 2,
+  "x-focal-header-budget-bytes": 1024,
+  "x-focal-header-priority-keys": [
+    "task",
+    "clip",
+    "schema_v",
+    "id",
+    "project_id",
+    "parent_id",
+    "code",
+    "title"
+  ],
+  "x-focal-rollup": {
+    "activeLeafRule": "is_leaf AND status != 'canceled'",
+    "leafProgressRule": "done -> 100; todo with omitted progress -> 0; otherwise clamp(progress ?? 0, 0, 100)",
+    "leafWeightRule": "weight > 0 ? weight : 1.0",
+    "weightedProgressFormula": "sum(w_i) == 0 ? 0 : round(sum(w_i * p_i) / sum(w_i))",
+    "timeRollupRule": "est_rollup = sum(leaf.est), act_rollup = sum(leaf.act); non-leaf est/act are reference only to prevent double counting"
+  },
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "task"
+  ],
+  "properties": {
+    "task": {
+      "type": "string",
+      "const": "Y",
+      "description": "L0 [A] 唯一任务准入开关；缺省不入任务库。"
+    },
+    "clip": {
+      "type": "string",
+      "const": "Y",
+      "description": "L2 [A] 剪藏标识；剪藏转任务时保留 clip: Y 并追加 task: Y。"
+    },
+    "schema_v": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 2,
+      "description": "L2 [A] 头规范版本；缺省视为 1。"
+    },
+    "id": {
+      "$ref": "#/$defs/crockfordId6",
+      "description": "L0 [A] 6 位小写 Crockford Base32 不可变内部锚点；缺省时扫描自动自愈注入。"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,32}$",
+      "description": "L1 [A] 人类可读业务编码（如 FCL-042、WBS-1.2.1）。"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "L0 [A] 任务核心标题（单行，≤120 字）；缺省时回退取文件名 slug。"
+    },
+    "project_id": {
+      "$ref": "#/$defs/optionalProjectId",
+      "description": "L1 [B] 显式所属 focal_project.md 的 id；留空或省略时按物理目录继承最近祖先项目。"
+    },
+    "parent_id": {
+      "$ref": "#/$defs/optionalTaskId",
+      "description": "L1 [B] 父任务 id，构成任意深度 WBS 子任务树；与 project_id 正交解耦。"
+    },
+    "parent": {
+      "$ref": "#/$defs/optionalTaskId",
+      "deprecated": true,
+      "description": "L2 [B] 历史兼容字段（读取时映射为 parent_id，保存时统一写出 parent_id）。"
+    },
+    "milestone": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L1 [B] 所属里程碑名称或里程碑任务 id。"
+    },
+    "section": {
+      "type": "string",
+      "description": "L1 [B] 项目内部看板列、泳道或工作模块。"
+    },
+    "order": {
+      "type": "string",
+      "default": "1000",
+      "description": "L0 [B] 同级稳定排序键（LexoRank 或数字串），默认 \"1000\"。"
+    },
+    "type": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "epic",
+            "milestone",
+            "feature",
+            "task",
+            "bug",
+            "research",
+            "ops",
+            "meeting",
+            "doc"
+          ]
+        },
+        {
+          "type": "string",
+          "minLength": 1
+        }
+      ],
+      "default": "task",
+      "description": "L1 [C] 任务类型，默认 task。"
+    },
+    "subtype": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L1 [C] 与 type 联动的二级细类（如 ui/backend/hotfix/finance）。"
+    },
+    "tags": {
+      "$ref": "#/$defs/stringList",
+      "description": "L1 [C] 多维横切标签列表。"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "todo",
+        "doing",
+        "blocked",
+        "done",
+        "canceled"
+      ],
+      "default": "todo",
+      "description": "L0 [D] 严格五态任务状态，默认 todo。"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "p0",
+        "p1",
+        "p2",
+        "p3"
+      ],
+      "description": "L1 [D] 优先级（p0 紧急重要 -> p3 低）。"
+    },
+    "progress": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "L1 [D] 完成百分比 0..100；done 自动视为 100，todo 缺省视为 0。"
+    },
+    "progress_mode": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "manual"
+      ],
+      "default": "auto",
+      "description": "L2 [D] 父节点进度计算模式；auto 由活跃叶子按 weight 加权 Rollup。"
+    },
+    "weight": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "L1 [D] 相对工作量/重要度权重（>0，默认 1），用于加权进度 Rollup。"
+    },
+    "start": {
+      "$ref": "#/$defs/dateOrMinuteDateTime",
+      "description": "L1 [E] 计划开始时间（YYYY-MM-DD 或 YYYY-MM-DDTHH:MM）。"
+    },
+    "due": {
+      "$ref": "#/$defs/dateOrMinuteDateTime",
+      "description": "L1 [E] 计划截止时间（YYYY-MM-DD 或 YYYY-MM-DDTHH:MM）；同时存在 start 时需 due >= start。"
+    },
+    "sched": {
+      "$ref": "#/$defs/isoDate",
+      "description": "L1 [E] 个人排期执行日期（YYYY-MM-DD）。"
+    },
+    "actual_start": {
+      "$ref": "#/$defs/dateOrIsoDateTime",
+      "description": "L2 [E] 实际开始时间（首次进入 doing 时记录）。"
+    },
+    "done": {
+      "$ref": "#/$defs/dateOrIsoDateTime",
+      "description": "L1 [E] 实际完成或取消时间。"
+    },
+    "remind": {
+      "type": "string",
+      "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(Z|[+-]\\d{2}:\\d{2})?)?|[+-]\\d+[mhdw])$",
+      "description": "L1 [E] 本地提醒时间（如 2026-12-28T09:00 或相对偏移 -30m）。"
+    },
+    "rec": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L2 [E] 重复任务周期规则（如 every 1 week on mon、monthly:1）。"
+    },
+    "est": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "L1 [F] 预计耗时（整数分钟，>=0）；仅叶子节点计入 Rollup。"
+    },
+    "act": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "L1 [F] 实际耗时（整数分钟，>=0）；仅叶子节点计入 Rollup。"
+    },
+    "rem": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "L2 [F] 显式剩余预计耗时（整数分钟，>=0）。"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L1 [G] 唯一直接负责人（DRI，单值）。"
+    },
+    "members": {
+      "$ref": "#/$defs/stringList",
+      "description": "L1 [G] 共同执行/参与人员列表。"
+    },
+    "reporter": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L2 [G] 需求提出人或指派人。"
+    },
+    "reviewer": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/stringList"
+        }
+      ],
+      "description": "L2 [G] 审核/验收责任人（单值或列表）。"
+    },
+    "watchers": {
+      "$ref": "#/$defs/stringList",
+      "description": "L2 [G] 关注人/抄送人列表。"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 140,
+      "description": "L1 [H] 一句话说明/摘要（单行，≤140 字）。"
+    },
+    "remark": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "L1 [H] 简短备注（单行，≤120 字，用于延期/交接提示）。"
+    },
+    "depends_on": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/crockfordId6"
+      },
+      "description": "L2 [H] 单向前置依赖任务 id 列表；反向 blocks 由 SQLite 索引派生。"
+    },
+    "blocked_reason": {
+      "type": "string",
+      "description": "L2 [H] 阻塞原因说明（status 为 blocked 时建议必填）。"
+    },
+    "risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "description": "L2 [H] 风险等级。"
+    },
+    "private": {
+      "type": "boolean",
+      "default": false,
+      "description": "L1 [I] 隐私熔断标记；true 时禁止 AI/云端外发。"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "manual",
+            "voice",
+            "clip",
+            "ai",
+            "import"
+          ]
+        },
+        {
+          "type": "string",
+          "minLength": 1
+        }
+      ],
+      "description": "L2 [I] 记录来源渠道。"
+    },
+    "external_ref": {
+      "type": "string",
+      "description": "L2 [I] 外部系统关联号或链接标识（如 JIRA-1284、PR#312）。"
+    },
+    "archived_from": {
+      "type": "string",
+      "description": "L2 [I] 冷归档迁入 archive/YYYY-MM/ 前的原始项目路径。"
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time",
+      "description": "L1 [I] 创建审计时间（ISO-8601）。"
+    },
+    "updated": {
+      "type": "string",
+      "format": "date-time",
+      "description": "L1 [I] 最近结构化变更时间（ISO-8601）。"
+    },
+    "custom": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "L2 [I] 项目私有自定义扩展字段键值表。"
+    }
+  },
+  "$defs": {
+    "crockfordId6": {
+      "type": "string",
+      "pattern": "^[0-9a-hjkmnp-tv-z]{6}$"
+    },
+    "optionalProjectId": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": ""
+        },
+        {
+          "$ref": "#/$defs/crockfordId6"
+        }
+      ]
+    },
+    "optionalTaskId": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": ""
+        },
+        {
+          "$ref": "#/$defs/crockfordId6"
+        }
+      ]
+    },
+    "isoDate": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "dateOrMinuteDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$"
+    },
+    "dateOrIsoDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?)?$"
+    },
+    "stringList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

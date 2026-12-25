@@ -8,6 +8,12 @@
 2. 编写或重构代码前确认目标模块处于正确依赖层级：`core/domain` -> `core/{codec,ai}` -> `core/{store,git}` -> `core/sync` -> `design` -> `apps/{shared,mac,ios}`。
 3. 每次变更完成后必须通过 `make -C ops verify`（覆盖 `tools/lint/verify_architecture.py`、`swift test --package-path modules` 与 `xcodegen generate`）。
 
+## 契约与 Schema 真源
+
+- `ais/schemas/task-frontmatter.schema.json`：`task: Y` YAML v2 Frontmatter 契约（L0/L1/L2 九大语义域、`project_id`/`parent_id` 正交解耦与加权叶子 Rollup 规则）
+- `ais/schemas/project-frontmatter.schema.json`：`focal_project.md` YAML v2 Frontmatter 同源契约（项目生命周期、预算与视图配置）
+- `ais/schemas/view-spec.schema.json`：SmartGrid 视图预设 `views/*.json` 声明式契约
+
 ## 历史前期方案归档（仅供参考，冲突以 CHARTER.md 为准）
 
 - `ais/specs/legacy-design/00-initial-design-dialogue.md`：前期方案设计全量对话记录
