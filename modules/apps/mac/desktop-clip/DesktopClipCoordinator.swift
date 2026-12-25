@@ -4,11 +4,12 @@ import FocalCore
 import Foundation
 
 /// Orchestrates the independent macOS Desktop Clip subsystem:
-/// global `⌥⇧S` hotkey, external-app selection bubble, capture pipeline,
+/// global `⌥⇧S` hotkey, external-app selection/copy bubble, timeout-guarded capture pipeline,
 /// floating editor panel, and live settings updates.
 @MainActor
 final class DesktopClipCoordinator: ObservableObject {
     static let triggerCaptureNotification = Notification.Name("focal.desktopClip.triggerCapture")
+    static let didWritePasteboardNotification = Notification.Name("focal.desktopClip.didWritePasteboard")
 
     @Published private(set) var settings: ClipSettings = ClipSettings()
     @Published private(set) var hasAccessibilityPermission: Bool = false
@@ -27,27 +28,29 @@ final class DesktopClipCoordinator: ObservableObject {
     )
 
     private unowned let coordinator: AppCoordinator
-    private var notificationObserver: NSObjectProtocol?
+    private var notificationObservers: [NSObjectProtocol] = []
+    private var captureWatchdogTask: Task<Void, Never>?
+    private var captureGeneration: UInt64 = 0
     private var isStarted: Bool = false
 
     init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
-        popoverController.onClipTapped = { [weak self] in
-            self?.triggerCapture()
+        popoverController.onClipTapped = { [weak self] trigger in
+            self?.triggerCapture(trigger: trigger)
         }
         selectionMonitor.shouldSuppressPopover = { [weak self] in
             guard let self else { return false }
-            return self.panelController.isVisible || self.isCapturing
+            return self.isCapturing || (self.panelController.isVisible && NSApp.isActive)
         }
-        selectionMonitor.onSelectionDetected = { [weak self] mouseLocation in
-            self?.popoverController.show(near: mouseLocation)
+        selectionMonitor.onSelectionDetected = { [weak self] mouseLocation, trigger in
+            self?.popoverController.show(near: mouseLocation, triggerKind: trigger)
         }
         selectionMonitor.onSelectionCleared = { [weak self] in
             self?.popoverController.hide()
         }
     }
 
-    /// Starts the desktop clip subsystem with default-on `⌥⇧S` hotkey and selection bubble,
+    /// Starts the desktop clip subsystem with default-on `⌥⇧S` hotkey and selection/copy bubble,
     /// then synchronizes persisted preferences from `ClipVaultService`.
     func start() {
         guard !isStarted else { return }
@@ -57,15 +60,25 @@ final class DesktopClipCoordinator: ObservableObject {
         applyRuntimeSettings(settings)
         selectionMonitor.start()
 
-        notificationObserver = NotificationCenter.default.addObserver(
+        let triggerObserver = NotificationCenter.default.addObserver(
             forName: Self.triggerCaptureNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.triggerCapture()
+                self?.triggerCapture(trigger: .hotkey)
             }
         }
+        let pasteboardObserver = NotificationCenter.default.addObserver(
+            forName: Self.didWritePasteboardNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.selectionMonitor.acknowledgePasteboardChange()
+            }
+        }
+        notificationObservers = [triggerObserver, pasteboardObserver]
 
         Task { [weak self] in
             await self?.reloadSettings()
@@ -74,13 +87,16 @@ final class DesktopClipCoordinator: ObservableObject {
 
     func stop() {
         isStarted = false
+        captureWatchdogTask?.cancel()
+        captureWatchdogTask = nil
+        isCapturing = false
         hotkeyController.unregister()
         selectionMonitor.stop()
         popoverController.hide()
-        if let notificationObserver {
-            NotificationCenter.default.removeObserver(notificationObserver)
-            self.notificationObserver = nil
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
         }
+        notificationObservers.removeAll()
     }
 
     func reloadSettings() async {
@@ -109,14 +125,34 @@ final class DesktopClipCoordinator: ObservableObject {
         viewModel.updateAccessibilityPermission(granted)
     }
 
-    func triggerCapture() {
+    func triggerCapture(trigger: DesktopClipTriggerKind = .hotkey) {
         guard !isCapturing else { return }
         isCapturing = true
+        captureGeneration &+= 1
+        let currentGen = captureGeneration
         popoverController.hide()
+
+        captureWatchdogTask?.cancel()
+        captureWatchdogTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard let self, !Task.isCancelled, self.captureGeneration == currentGen, self.isCapturing else {
+                return
+            }
+            self.isCapturing = false
+            self.selectionMonitor.acknowledgePasteboardChange()
+        }
+
         Task { [weak self] in
             guard let self else { return }
-            defer { self.isCapturing = false }
-            let captured = await self.captureService.captureCurrentContext()
+            let captured = await self.captureService.captureCurrentContext(trigger: trigger)
+            guard self.captureGeneration == currentGen else {
+                self.selectionMonitor.acknowledgePasteboardChange()
+                return
+            }
+            self.captureWatchdogTask?.cancel()
+            self.captureWatchdogTask = nil
+            self.isCapturing = false
+            self.selectionMonitor.acknowledgePasteboardChange()
             self.hasAccessibilityPermission = captured.result.hasAccessibilityPermission
             self.viewModel.apply(capture: captured.result, settings: self.settings)
             self.panelController.show(viewModel: self.viewModel, previousApp: captured.previousApp)
@@ -125,7 +161,7 @@ final class DesktopClipCoordinator: ObservableObject {
 
     private func applyRuntimeSettings(_ current: ClipSettings) {
         hotkeyController.configure(enabled: current.macHotkeyEnabled) { [weak self] in
-            self?.triggerCapture()
+            self?.triggerCapture(trigger: .hotkey)
         }
         selectionMonitor.isEnabled = current.macSelectionPopoverEnabled
         if !current.macSelectionPopoverEnabled {
