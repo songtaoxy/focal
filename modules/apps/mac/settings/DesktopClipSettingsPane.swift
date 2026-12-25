@@ -9,7 +9,9 @@ struct DesktopClipSettingsPane: View {
     @ObservedObject var desktopClip: DesktopClipCoordinator
     @State private var vaultClipSubdirDraft: String = ""
 
-    private var activeVault: VaultDescriptor? { coordinator.activeVault }
+    private var activeVault: VaultDescriptor? {
+        coordinator.registeredVaults.first(where: { $0.isDefault }) ?? coordinator.activeVault
+    }
 
     private var activeClipURL: URL? {
         if let vault = activeVault, let target = coordinator.resolvedClipTargetURL(for: vault) {
@@ -45,13 +47,13 @@ struct DesktopClipSettingsPane: View {
             Section("保存目录与组织方式") {
                 if let vault = activeVault {
                     let targetMount = coordinator.resolvedClipTargetMount(for: vault)
-                    LabeledContent("当前 Vault 剪藏位置") {
+                    LabeledContent("默认 Vault 剪藏位置") {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(activeClipURL?.path ?? vault.clipSubdirectory)
                                 .font(.caption.monospaced())
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text("库：\(vault.name) · 挂载：\(targetMount?.name ?? "主目录")")
+                            Text("默认库：\(vault.name) · 摘录项目：\(vault.clipSubdirectory)（\(targetMount?.name ?? "主目录")）")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }

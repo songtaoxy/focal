@@ -149,24 +149,6 @@ public struct VaultRegistryStore: Sendable {
         loadState().vaults.first(where: { $0.id == id })
     }
 
-    public func lastActiveVaultID() -> String? {
-        loadState().lastActiveVaultID ?? defaults.string(forKey: Self.lastActiveVaultKey)
-    }
-
-    public func lastActiveVault() -> VaultDescriptor? {
-        let state = loadState()
-        if let id = state.lastActiveVaultID, let match = state.vaults.first(where: { $0.id == id }) {
-            return match
-        }
-        return state.vaults.first(where: { $0.isDefault }) ?? state.vaults.first
-    }
-
-    public func setLastActiveVault(id: String?) {
-        var state = loadState()
-        state.lastActiveVaultID = id
-        saveState(state)
-    }
-
     public func globalFilterConfig() -> VaultFilterConfig {
         loadState().globalFilterConfig
     }
@@ -256,6 +238,14 @@ public struct VaultRegistryStore: Sendable {
             removeMountBookmark(vaultID: id, mountID: mount.id, bookmarkKey: mount.bookmarkKey)
         }
         state.clipTargetMountIDByVaultID.removeValue(forKey: id)
+        if removed.isDefault, let promoteIdx = state.vaults.indices.first {
+            let promoted = state.vaults[promoteIdx]
+            state.vaults[promoteIdx] = VaultDescriptor(
+                id: promoted.id, name: promoted.name, mounts: promoted.mounts,
+                clipSubdirectory: promoted.clipSubdirectory, syncBusPath: promoted.syncBusPath,
+                filterConfig: promoted.filterConfig, isDefault: true
+            )
+        }
         if state.lastActiveVaultID == id {
             state.lastActiveVaultID = state.vaults.first(where: { $0.isDefault })?.id ?? state.vaults.first?.id
         }

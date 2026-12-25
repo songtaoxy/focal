@@ -29,22 +29,7 @@ struct MacWorkspaceView: View {
     private var sidebarContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let space = coordinator.activeSpace {
-                HStack(spacing: 8) {
-                    Image(systemName: "tray.full.fill")
-                        .foregroundStyle(FocalColorPalette.accent.color)
-                    Text(space.name)
-                        .font(FocalTypography.sectionHeader)
-                        .foregroundStyle(FocalColorPalette.primaryText.color)
-                        .lineLimit(1)
-                    Spacer()
-                    Button { Task { await coordinator.closeActiveSpace() } } label: {
-                        Image(systemName: "xmark.circle").foregroundStyle(FocalColorPalette.tertiaryText.color)
-                    }
-                    .buttonStyle(.plain)
-                    .help("关闭当前仓库")
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 12)
+                MacSidebarVaultMenu(coordinator: coordinator, fallbackName: space.name)
             }
 
             HStack(spacing: 6) {
@@ -75,7 +60,6 @@ struct MacWorkspaceView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     sidebarSection("概览") {
                         AnalyticsSidebarRow(coordinator: coordinator)
-                        ClipVaultSidebarRow(coordinator: coordinator)
                     }
                     sidebarSection("视图预设") {
                         ForEach(coordinator.viewPresets, id: \.id) { spec in
@@ -151,7 +135,7 @@ struct MacWorkspaceView: View {
                 Divider()
             }
 
-            if coordinator.isClipVaultSelected {
+            if isViewingClipProject || coordinator.isClipVaultSelected {
                 ClipVaultView(coordinator: coordinator)
             } else if coordinator.isAnalyticsSelected {
                 WorkspaceAnalyticsView(coordinator: coordinator)
@@ -229,8 +213,17 @@ struct MacWorkspaceView: View {
         }
     }
 
+    private var isViewingClipProject: Bool {
+        guard let selected = coordinator.selectedProjectPath else { return false }
+        let normalizedSelected = ProjectNodeCodec.normalizeProjectPath(selected)
+        let normalizedClip = ProjectNodeCodec.normalizeProjectPath(
+            coordinator.activeVault?.clipSubdirectory ?? VaultDescriptor.defaultClipSubdirectory
+        )
+        return !normalizedClip.isEmpty && normalizedSelected == normalizedClip
+    }
+
     private var activeTitle: String {
-        if coordinator.isClipVaultSelected { return "iCloud 摘录" }
+        if isViewingClipProject || coordinator.isClipVaultSelected { return "摘录" }
         if coordinator.isAnalyticsSelected { return "统计概览" }
         if let results = coordinator.searchResults {
             let base = "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"

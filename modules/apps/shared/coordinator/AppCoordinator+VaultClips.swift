@@ -56,21 +56,54 @@ public extension AppCoordinator {
     }
 
     func syncClipServiceTarget(for vault: VaultDescriptor, store: VaultRegistryStore) async {
-        guard let targetMount = store.clipTargetMount(for: vault), !targetMount.path.isEmpty else {
+        let routingVault = store.defaultVault() ?? vault
+        guard let targetMount = store.clipTargetMount(for: routingVault), !targetMount.path.isEmpty else {
             await ClipVaultService.shared.clearActiveVaultClipTarget()
             return
         }
-        let resolved = store.resolveMount(vaultID: vault.id, mount: targetMount)
+        let resolved = store.resolveMount(vaultID: routingVault.id, mount: targetMount)
         let mountURL = resolved.url ?? URL(fileURLWithPath: targetMount.path, isDirectory: true)
+        ensureClipProjectMetadata(
+            mountURL: mountURL,
+            clipSubdirectory: routingVault.clipSubdirectory,
+            mountID: targetMount.id
+        )
         if let location = try? await ClipVaultService.shared.setActiveVaultClipTarget(
-            vaultID: vault.id,
+            vaultID: routingVault.id,
             mountID: targetMount.id,
             mountURL: mountURL,
-            clipSubdirectory: vault.clipSubdirectory,
+            clipSubdirectory: routingVault.clipSubdirectory,
             isICloudBacked: targetMount.isICloudBacked,
             alreadyAccessing: true
         ) {
             clipVaultLocation = location
         }
+    }
+
+    /// Creates `<mount>/<clipSubdirectory>/focal_project.md` titled "摘录" if absent.
+    func ensureClipProjectMetadata(
+        mountURL: URL,
+        clipSubdirectory: String,
+        mountID: String
+    ) {
+        let normalized = ProjectNodeCodec.normalizeProjectPath(clipSubdirectory)
+        guard !normalized.isEmpty else { return }
+        let dirURL = mountURL.appendingPathComponent(normalized, isDirectory: true)
+        let metaURL = dirURL.appendingPathComponent(ProjectNodeCodec.metaFileName, isDirectory: false)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: metaURL.path) { return }
+        try? fm.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        let node = ProjectNode(
+            projectPath: normalized,
+            slug: (normalized as NSString).lastPathComponent,
+            title: "摘录",
+            status: "active",
+            orderKey: "z9",
+            icon: "doc.text.magnifyingglass",
+            hasMetaFile: true,
+            projectID: CrockfordBase32Generator().generate().rawValue,
+            mountID: mountID
+        )
+        try? ProjectNodeCodec.serialize(node).write(to: metaURL, options: .atomic)
     }
 }
