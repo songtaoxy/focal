@@ -2,41 +2,110 @@
 import SwiftUI
 import DonutKit
 
-/// Mounts Donut drawer (`⌘J`), floating command orb (`⌥Space`), and toolbar triggers onto `MacWorkspaceView`.
+/// Standalone floating Donut launcher pinned to the bottom-right corner of the macOS workspace canvas.
+struct DonutFloatingLauncherButton: View {
+    let orbState: DonutOrbState
+    let isStreaming: Bool
+    let isExpanded: Bool
+    let appearance: DonutAppearanceMode
+    let isDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        DonutFloatingTrigger(
+            orbState: orbState,
+            isStreaming: isStreaming,
+            isExpanded: isExpanded,
+            appearance: appearance,
+            size: DonutFloatingTriggerLayout.defaultSize,
+            animate: true,
+            accessibilityTitle: "甜圈 AI 助手",
+            action: action
+        )
+        .keyboardShortcut("j", modifiers: .command)
+        .disabled(isDisabled)
+        .help(isExpanded ? "收起甜圈 AI 助手 (⌘J)" : "展开甜圈 AI 助手 (⌘J)")
+    }
+}
+
+/// Craft-style macOS squeeze container (`0.28s cubic-bezier(0.22, 1, 0.36, 1)`) hosting the `12pt` floating Donut card.
+struct DonutSqueezePanelContainer<Content: View, Panel: View>: View {
+    let isPresented: Bool
+    let appearance: DonutAppearanceMode
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let panel: () -> Panel
+
+    var body: some View {
+        DonutSqueezeContainer(
+            isPresented: isPresented,
+            panelWidth: DonutSqueezeLayout.defaultPanelWidth,
+            minPanelWidth: DonutSqueezeLayout.minPanelWidth,
+            maxPanelWidth: DonutSqueezeLayout.maxPanelWidth,
+            trailingInset: DonutSqueezeLayout.defaultTrailingInset,
+            verticalInset: DonutSqueezeLayout.defaultVerticalInset,
+            contentGap: DonutSqueezeLayout.defaultContentGap,
+            appearance: appearance,
+            showsShadow: true,
+            wrapsPanelInCard: true,
+            content: content,
+            panel: panel
+        )
+    }
+}
+
+/// Mounts the floating Donut launcher (`⌘J`), squeeze panel, and command orb (`⌥Space`) onto `MacWorkspaceView`.
 private struct MacDonutAssistantModifier: ViewModifier {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var store: FocalDonutStore
-    @StateObject private var controller: MacDonutAssistantController
+    @Binding var isPresented: Bool
+    @StateObject private var controller: FocalDonutAssistantController
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openSettings) private var openSettings
 
-    init(coordinator: AppCoordinator, store: FocalDonutStore) {
+    init(coordinator: AppCoordinator, store: FocalDonutStore, isPresented: Binding<Bool>) {
         self.coordinator = coordinator
         self.store = store
-        _controller = StateObject(wrappedValue: MacDonutAssistantController(coordinator: coordinator, store: store))
+        self._isPresented = isPresented
+        _controller = StateObject(wrappedValue: FocalDonutAssistantController(coordinator: coordinator, store: store))
     }
 
     private var effectiveAppearance: DonutAppearanceMode {
         colorScheme == .dark ? .dark : store.embeddedConfig.appearance
     }
 
+    private var drawerCardPresentationBinding: Binding<Bool> {
+        Binding(
+            get: { true },
+            set: { newValue in
+                if !newValue { controller.setDrawerPresented(false) }
+            }
+        )
+    }
+
     func body(content: Content) -> some View {
-        HStack(spacing: 0) {
+        DonutSqueezePanelContainer(
+            isPresented: controller.isDrawerPresented,
+            appearance: effectiveAppearance
+        ) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if controller.isDrawerPresented {
-                drawerPanel
-            }
+                .overlay(alignment: .bottomTrailing) {
+                    DonutFloatingLauncherButton(
+                        orbState: controller.orbState,
+                        isStreaming: controller.isStreaming,
+                        isExpanded: controller.isDrawerPresented,
+                        appearance: effectiveAppearance,
+                        isDisabled: coordinator.activeSpace == nil,
+                        action: { controller.toggleDrawer() }
+                    )
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 20)
+                }
+        } panel: {
+            drawerPanel
         }
         .toolbar {
             ToolbarItemGroup(placement: .automatic) {
-                Button { controller.toggleDrawer() } label: {
-                    Label("甜圈 AI", systemImage: "sparkles")
-                }
-                .keyboardShortcut("j", modifiers: .command)
-                .disabled(coordinator.activeSpace == nil)
-                .help("开关右侧甜圈 AI 助手抽屉 (⌘J)")
-
                 Button { controller.openOrb() } label: {
                     Label("指令环", systemImage: "circle.dashed")
                 }
@@ -50,12 +119,18 @@ private struct MacDonutAssistantModifier: ViewModifier {
                 orbOverlay
             }
         }
+        .onChange(of: controller.isDrawerPresented) { _, presented in
+            if isPresented != presented { isPresented = presented }
+        }
+        .onChange(of: isPresented) { _, presented in
+            if controller.isDrawerPresented != presented { controller.setDrawerPresented(presented) }
+        }
     }
 
     private var drawerPanel: some View {
         VStack(spacing: 0) {
             DonutDrawer(
-                isPresented: $controller.isDrawerPresented,
+                isPresented: drawerCardPresentationBinding,
                 promptText: $controller.promptText,
                 providers: store.providers,
                 selectedModelRef: $controller.selectedModelRef,
@@ -66,6 +141,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
                 orbState: controller.orbState,
                 privacy: controller.privacy,
                 appearance: effectiveAppearance,
+                presentationMode: .compactSheet,
                 skills: store.skills,
                 originalSelection: controller.capturedSelection,
                 isStreaming: controller.isStreaming,
@@ -104,9 +180,12 @@ private struct MacDonutAssistantModifier: ViewModifier {
                     .foregroundStyle(controller.errorMessage != nil ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .lineLimit(2)
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DonutThemePalette.palette(for: effectiveAppearance).outerCardFill.color)
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: DonutSqueezeLayout.cardCornerRadius, style: .continuous))
     }
 
     private var orbOverlay: some View {
@@ -133,9 +212,10 @@ private struct MacDonutAssistantModifier: ViewModifier {
 extension View {
     func macDonutAssistantSupport(
         coordinator: AppCoordinator,
-        store: FocalDonutStore = .shared
+        store: FocalDonutStore = .shared,
+        isPresented: Binding<Bool> = .constant(false)
     ) -> some View {
-        modifier(MacDonutAssistantModifier(coordinator: coordinator, store: store))
+        modifier(MacDonutAssistantModifier(coordinator: coordinator, store: store, isPresented: isPresented))
     }
 }
 #endif
