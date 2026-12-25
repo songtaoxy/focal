@@ -83,6 +83,8 @@ enum SmartGridCellFactory {
             let cell = reuse(pillID, in: outlineView) { SmartGridPillCellView(identifier: pillID) }
             cell.configureTags(isPrivate: task.meta.isPrivate, tags: task.meta.tags)
             return cell
+        case .management(let key):
+            return SmartGridManagementCellFactory.makeCell(for: task, column: column, key: key, in: outlineView)
         default:
             let id = column.isNumeric ? numericID : textID
             let cell = reuse(id, in: outlineView) { SmartGridTextCellView(identifier: id, isNumeric: column.isNumeric) }
