@@ -8,6 +8,7 @@ struct MacWorkspaceView: View {
     @ObservedObject var coordinator: AppCoordinator
     @Environment(\.colorScheme) private var colorScheme
     @State private var searchDraft: String = ""
+    @State private var isDonutPresented: Bool = false
 
     var body: some View {
         Group {
@@ -144,7 +145,7 @@ struct MacWorkspaceView: View {
             } else {
                 HStack(spacing: 0) {
                     SmartGridBridgeView(coordinator: coordinator).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let editingAnchor = coordinator.editingTaskAnchor {
+                    if let editingAnchor = coordinator.editingTaskAnchor, !isDonutPresented {
                         Divider(); TaskEditorInspectorView(coordinator: coordinator, anchorID: editingAnchor)
                     }
                 }
@@ -158,7 +159,13 @@ struct MacWorkspaceView: View {
         .sheet(isPresented: $coordinator.isCreateTaskPresented) { NewTaskSheetView(coordinator: coordinator) }
         .sheet(isPresented: $coordinator.isCreateProjectPresented) { NewProjectSheetView(coordinator: coordinator) }
         .macInboxTriageSupport(coordinator: coordinator)
-        .macDonutAssistantSupport(coordinator: coordinator)
+        .macDonutAssistantSupport(coordinator: coordinator, isPresented: $isDonutPresented)
+        .onChange(of: isDonutPresented) { _, presented in
+            if presented, coordinator.editingTaskAnchor != nil { coordinator.dismissTaskEditor() }
+        }
+        .onChange(of: coordinator.editingTaskAnchor) { _, anchor in
+            if anchor != nil, isDonutPresented { isDonutPresented = false }
+        }
     }
 
     private var hasHeaderBanners: Bool {
