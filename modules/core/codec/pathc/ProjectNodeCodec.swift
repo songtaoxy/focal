@@ -48,14 +48,15 @@ public enum ProjectNodeCodec {
         guard let text = String(data: data, encoding: .utf8) else { throw PathCCodecError.invalidUTF8 }
         let eol: LineEnding = text.contains("\r\n") ? .crlf : .lf
         let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
-        let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
+        let parsed = TaskFrontmatterYAML.parseYAMLMapV2(split.frontmatterBody)
         let s = parsed.scalars
-        let customCols = parseList(s["custom_columns"])
+        let customCols = parsed.list(for: "custom_columns")
         let normalized = normalizeProjectPath(projectPath)
         let fallbackSlug = normalized.split(separator: "/").last.map(String.init) ?? ""
         let resolvedTitle = s["title"].flatMap { $0.isEmpty ? nil : $0 } ?? (fallbackSlug.isEmpty ? "root" : fallbackSlug)
         let projectID = TaskFrontmatterYAML.emptyToNil(s["id"])
         let parentProjectID = TaskFrontmatterYAML.emptyToNil(s["parent_id"])
+        let management = TaskFrontmatterYAML.parseProjectManagement(parsed)
         return ProjectNode(
             projectPath: normalized,
             slug: fallbackSlug,
@@ -72,14 +73,21 @@ public enum ProjectNodeCodec {
             rawFrontmatter: split.rawFrontmatter,
             projectID: projectID,
             parentProjectID: parentProjectID,
-            mountID: mountID
+            mountID: mountID,
+            management: management
         )
     }
 
     /// Serializes a `ProjectNode` into canonical `focal_project.md` YAML + body bytes.
     public static func serialize(_ node: ProjectNode) -> Data {
         let eol = node.lineEnding.rawValue
+        let mg = node.management
         var lines: [String] = ["---"]
+        if let schemaV = mg?.schemaVersion {
+            lines.append("schema_v: \(schemaV)")
+        } else if mg != nil {
+            lines.append("schema_v: \(ProjectManagementMeta.currentSchemaVersion)")
+        }
         let resolvedID = node.projectID.flatMap { $0.isEmpty ? nil : $0 }
             ?? node.frontmatter["id"].flatMap { $0.isEmpty ? nil : $0 }
         if let id = resolvedID {
@@ -89,15 +97,24 @@ public enum ProjectNodeCodec {
             ?? node.frontmatter["parent_id"].flatMap { $0.isEmpty ? nil : $0 }
             ?? ""
         lines.append("parent_id: \(resolvedParent.isEmpty ? "\"\"" : TaskFrontmatterCodec.yamlQuote(resolvedParent))")
+        if let code = mg?.code, !code.isEmpty {
+            lines.append("code: \(TaskFrontmatterCodec.yamlQuote(code))")
+        }
         lines.append("title: \(TaskFrontmatterCodec.yamlQuote(node.title))")
         lines.append("status: \(node.status)")
         lines.append("order: \(node.orderKey)")
         if let icon = node.icon, !icon.isEmpty { lines.append("icon: \(TaskFrontmatterCodec.yamlQuote(icon))") }
-        if !node.customColumns.isEmpty {
-            let cols = node.customColumns.map(TaskFrontmatterCodec.yamlQuote).joined(separator: ", ")
-            lines.append("custom_columns: [\(cols)]")
+        TaskFrontmatterYAML.appendList("custom_columns", node.customColumns, into: &lines)
+        TaskFrontmatterYAML.appendProjectManagementLines(mg, into: &lines)
+        if let custom = mg?.custom, !custom.isEmpty {
+            lines.append("custom:")
+            for k in custom.keys.sorted() {
+                if let v = custom[k] { lines.append("  \(k): \(TaskFrontmatterCodec.yamlQuote(v))") }
+            }
         }
-        let reserved: Set<String> = ["id", "parent_id", "title", "status", "order", "icon", "custom_columns"]
+        let reserved: Set<String> = Set([
+            "id", "parent_id", "title", "status", "order", "icon", "custom_columns",
+        ]).union(TaskFrontmatterYAML.projectManagementKnownKeys)
         for k in node.frontmatter.keys.sorted() where !reserved.contains(k) {
             if let v = node.frontmatter[k] { lines.append("\(k): \(TaskFrontmatterCodec.yamlQuote(v))") }
         }
@@ -131,15 +148,5 @@ public enum ProjectNodeCodec {
         )
         let healedNode = try parse(data: patched.data, projectPath: projectPath, metaMtime: metaMtime, mountID: mountID)
         return (patched.data, healedNode, patched.didChange)
-    }
-
-    private static func parseList(_ raw: String?) -> [String] {
-        guard let raw else { return [] }
-        let t = raw.trimmingCharacters(in: .whitespaces)
-        guard t.hasPrefix("[") && t.hasSuffix("]") else { return [] }
-        return t.dropFirst().dropLast()
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"'")) }
-            .filter { !$0.isEmpty }
     }
 }

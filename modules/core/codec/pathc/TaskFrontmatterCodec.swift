@@ -12,19 +12,19 @@ public enum PathCCodecError: Error, Sendable, Equatable {
 
 /// Lossless parser, serializer, healer, and targeted Frontmatter patcher for task/clip `.md` files.
 public enum TaskFrontmatterCodec {
-    static let knownKeys: Set<String> = [
-        "task", "clip", "id", "parent_id", "title", "status", "parent", "section", "order",
+    static let knownKeys: Set<String> = Set([
+        "task", "clip", "id", "project_id", "parent_id", "title", "status", "parent", "section", "order",
         "priority", "tags", "private", "due", "sched", "done",
         "remind", "est", "act", "rec", "custom", "archived_from",
         "created", "updated",
-    ]
+    ]).union(TaskFrontmatterYAML.taskManagementKnownKeys)
 
     /// Parses a standalone task or clip `.md` file while preserving exact body bytes and legacy `parent`.
     public static func parse(data: Data, filePath: String, fallbackAnchorID: AnchorID? = nil) throws -> TaskFileDocument {
         guard let text = String(data: data, encoding: .utf8) else { throw PathCCodecError.invalidUTF8 }
         let lineEnding: LineEnding = text.contains("\r\n") ? .crlf : .lf
         let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
-        let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
+        let parsed = TaskFrontmatterYAML.parseYAMLMapV2(split.frontmatterBody)
         let s = parsed.scalars
         let anchorID = TaskFrontmatterYAML.emptyToNil(s["id"]).flatMap(AnchorID.init(rawValue:))
             ?? fallbackAnchorID
@@ -40,6 +40,22 @@ public enum TaskFrontmatterCodec {
             recordKind = .task
         }
 
+        let management = TaskFrontmatterYAML.parseTaskManagement(parsed)
+        let isV2Header = parsed.presentKeys.contains("project_id") || (management?.schemaVersion ?? 1) >= 2
+        let rawProjectID = TaskFrontmatterYAML.emptyToNil(s["project_id"])
+        let rawParentID = TaskFrontmatterYAML.emptyToNil(s["parent_id"])
+        let rawLegacyParent = TaskFrontmatterYAML.emptyToNil(s["parent"])
+        let resolvedProjectID: String? = isV2Header ? rawProjectID : nil
+        let resolvedParentProjectID: String? = isV2Header ? rawProjectID : rawParentID
+        let resolvedParentAnchorID: AnchorID? = isV2Header
+            ? (rawParentID.flatMap(AnchorID.init(rawValue:)) ?? rawLegacyParent.flatMap(AnchorID.init(rawValue:)))
+            : (rawLegacyParent.flatMap(AnchorID.init(rawValue:)) ?? rawParentID.flatMap(AnchorID.init(rawValue:)))
+
+        var extras = s.filter { !knownKeys.contains($0.key) }
+        if let rawType = TaskFrontmatterYAML.emptyToNil(s["type"]), management?.type == nil {
+            extras["type"] = rawType
+        }
+
         let meta = InlineMeta(
             priority: s["priority"].flatMap { $0.isEmpty || $0 == "null" ? nil : Priority(rawValue: $0.lowercased()) },
             tags: parsed.tags,
@@ -51,13 +67,14 @@ public enum TaskFrontmatterCodec {
             estimatedMinutes: s["est"].flatMap(Int.init),
             actualMinutes: s["act"].flatMap(Int.init),
             recurrence: TaskFrontmatterYAML.emptyToNil(s["rec"]),
-            customColumns: parsed.custom
+            customColumns: parsed.custom,
+            management: management
         )
         return TaskFileDocument(
             anchorID: resolvedID,
             filePath: filePath,
             projectPath: inferProjectPath(fromFilePath: filePath),
-            parentAnchorID: TaskFrontmatterYAML.emptyToNil(s["parent"]).flatMap(AnchorID.init(rawValue:)),
+            parentAnchorID: resolvedParentAnchorID,
             section: s["section"] ?? "",
             orderKey: TaskFrontmatterYAML.emptyToNil(s["order"]) ?? "1000",
             status: s["status"].flatMap(TaskStatus.init(rawValue:)) ?? .todo,
@@ -69,8 +86,9 @@ public enum TaskFrontmatterCodec {
             updated: TaskFrontmatterYAML.emptyToNil(s["updated"]),
             lineEnding: lineEnding,
             rawFrontmatter: split.rawFrontmatter,
-            extraFrontmatter: s.filter { !knownKeys.contains($0.key) },
-            parentProjectID: TaskFrontmatterYAML.emptyToNil(s["parent_id"]),
+            extraFrontmatter: extras,
+            projectID: resolvedProjectID,
+            parentProjectID: resolvedParentProjectID,
             recordKind: recordKind
         )
     }
@@ -91,6 +109,8 @@ public enum TaskFrontmatterCodec {
         for (k, v) in patch.customColumnUpdates {
             if let v, !v.isEmpty { custom[k] = v } else { custom.removeValue(forKey: k) }
         }
+        let updatedManagement = patch.managementPatch.map { $0.applying(to: current.meta.management) }
+            ?? current.meta.management
         let updatedMeta = InlineMeta(
             priority: patch.clearPriority ? nil : (patch.newPriority ?? current.meta.priority),
             tags: patch.newTags ?? current.meta.tags,
@@ -102,7 +122,8 @@ public enum TaskFrontmatterCodec {
             estimatedMinutes: patch.clearEstimatedMinutes ? nil : (patch.newEstimatedMinutes ?? current.meta.estimatedMinutes),
             actualMinutes: patch.clearActualMinutes ? nil : (patch.newActualMinutes ?? current.meta.actualMinutes),
             recurrence: patch.clearRecurrence ? nil : (patch.newRecurrence ?? current.meta.recurrence),
-            customColumns: custom
+            customColumns: custom,
+            management: updatedManagement
         )
         let next = TaskFileDocument(
             anchorID: current.anchorID,
@@ -119,7 +140,7 @@ public enum TaskFrontmatterCodec {
             created: current.created,
             updated: patch.newUpdated ?? current.updated,
             lineEnding: current.lineEnding,
-            rawFrontmatter: "",
+            rawFrontmatter: current.rawFrontmatter,
             extraFrontmatter: current.extraFrontmatter,
             projectID: current.projectID,
             parentProjectID: current.parentProjectID,

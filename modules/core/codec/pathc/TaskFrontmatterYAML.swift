@@ -45,63 +45,41 @@ enum TaskFrontmatterYAML {
     }
 
     static func parseYAMLMap(_ fm: String) -> (scalars: [String: String], tags: [String], custom: [String: String]) {
-        var scalars: [String: String] = [:]
-        var tags: [String] = []
-        var custom: [String: String] = [:]
-        var sectionMode: String?
-        for raw in fm.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
-            let line = String(raw)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
-            if line.hasPrefix("  ") || line.hasPrefix("\t") {
-                if sectionMode == "tags", trimmed.hasPrefix("- ") {
-                    tags.append(unquote(String(trimmed.dropFirst(2))))
-                } else if sectionMode == "custom", let cIdx = trimmed.firstIndex(of: ":") {
-                    let k = trimmed[..<cIdx].trimmingCharacters(in: .whitespaces)
-                    let v = unquote(String(trimmed[trimmed.index(after: cIdx)...]))
-                    if !k.isEmpty { custom[k] = v }
-                }
-                continue
-            }
-            sectionMode = nil
-            guard let cIdx = line.firstIndex(of: ":") else { continue }
-            let k = line[..<cIdx].trimmingCharacters(in: .whitespaces)
-            let rawVal = line[line.index(after: cIdx)...].trimmingCharacters(in: .whitespaces)
-            if k == "tags" {
-                if rawVal.isEmpty { sectionMode = "tags" }
-                else if rawVal.hasPrefix("[") && rawVal.hasSuffix("]") {
-                    tags = rawVal.dropFirst().dropLast().split(separator: ",")
-                        .map { unquote(String($0)) }.filter { !$0.isEmpty }
-                } else {
-                    tags = [unquote(rawVal)]
-                }
-            } else if k == "custom" {
-                if rawVal.isEmpty { sectionMode = "custom" }
-            } else {
-                scalars[k] = unquote(rawVal)
-            }
-        }
-        return (scalars, tags, custom)
+        let parsed = parseYAMLMapV2(fm)
+        return (parsed.scalars, parsed.tags, parsed.custom)
     }
 
     static func renderFrontmatter(_ doc: TaskFileDocument, eol: String) -> String {
         let kindLine = doc.recordKind == .clip ? "clip: Y" : "task: Y"
-        let parentProject = doc.parentProjectID.flatMap { $0.isEmpty ? nil : $0 } ?? ""
-        var lines: [String] = [
-            "---",
-            kindLine,
-            "id: \(doc.anchorID.rawValue)",
-            "parent_id: \(parentProject.isEmpty ? "\"\"" : yamlQuote(parentProject))",
-            "title: \(yamlQuote(doc.title))",
-            "status: \(doc.status.rawValue)",
-        ]
-        if let parent = doc.parentAnchorID { lines.append("parent: \(parent.rawValue)") }
+        let mg = doc.meta.management
+        let isV2 = (mg != nil)
+            || (doc.projectID != nil)
+            || doc.rawFrontmatter.contains("\nproject_id:")
+            || doc.rawFrontmatter.contains("\nschema_v:")
+        var lines: [String] = ["---", kindLine]
+        if isV2 {
+            let schemaV = mg?.schemaVersion ?? TaskManagementMeta.currentSchemaVersion
+            let projID = doc.projectID.flatMap { $0.isEmpty ? nil : $0 } ?? ""
+            let parentTaskID = doc.parentAnchorID?.rawValue ?? ""
+            lines.append("schema_v: \(schemaV)")
+            lines.append("id: \(doc.anchorID.rawValue)")
+            lines.append("project_id: \(projID.isEmpty ? "\"\"" : yamlQuote(projID))")
+            lines.append("parent_id: \(parentTaskID.isEmpty ? "\"\"" : parentTaskID)")
+            if let code = mg?.code, !code.isEmpty { lines.append("code: \(yamlQuote(code))") }
+            lines.append("title: \(yamlQuote(doc.title))")
+            lines.append("status: \(doc.status.rawValue)")
+        } else {
+            let parentProject = doc.parentProjectID.flatMap { $0.isEmpty ? nil : $0 } ?? ""
+            lines.append("id: \(doc.anchorID.rawValue)")
+            lines.append("parent_id: \(parentProject.isEmpty ? "\"\"" : yamlQuote(parentProject))")
+            lines.append("title: \(yamlQuote(doc.title))")
+            lines.append("status: \(doc.status.rawValue)")
+            if let parent = doc.parentAnchorID { lines.append("parent: \(parent.rawValue)") }
+        }
         if !doc.section.isEmpty { lines.append("section: \(yamlQuote(doc.section))") }
         lines.append("order: \(doc.orderKey)")
         if let prio = doc.meta.priority { lines.append("priority: \(prio.rawValue)") }
-        if !doc.meta.tags.isEmpty {
-            lines.append("tags: [\(doc.meta.tags.map(yamlQuote).joined(separator: ", "))]")
-        }
+        appendList("tags", doc.meta.tags, into: &lines)
         if doc.meta.isPrivate { lines.append("private: true") }
         if let due = doc.meta.due { lines.append("due: \(due)") }
         if let sched = doc.meta.scheduled { lines.append("sched: \(sched)") }
@@ -110,6 +88,7 @@ enum TaskFrontmatterYAML {
         if let est = doc.meta.estimatedMinutes { lines.append("est: \(est)") }
         if let act = doc.meta.actualMinutes { lines.append("act: \(act)") }
         if let rec = doc.meta.recurrence { lines.append("rec: \(yamlQuote(rec))") }
+        appendTaskManagementLines(mg, into: &lines)
         if !doc.meta.customColumns.isEmpty {
             lines.append("custom:")
             for k in doc.meta.customColumns.keys.sorted() {
@@ -131,6 +110,8 @@ enum TaskFrontmatterYAML {
         let needsQuote = value.contains(":") || value.contains("#") || value.contains("\"")
             || value.contains("[") || value.contains("]") || value.contains(",")
             || value.hasPrefix(" ") || value.hasSuffix(" ") || value.hasPrefix("-")
+            || value.hasPrefix("'") || value.hasPrefix("{") || value.hasPrefix("*")
+            || value.hasPrefix("&") || value.hasPrefix("!")
         guard needsQuote else { return value }
         let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         return "\"\(escaped)\""
