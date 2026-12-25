@@ -152,4 +152,20 @@ public extension AppCoordinator {
             return false
         }
     }
+
+    /// Patches YAML v2 management metadata fields on a Path C task file with file-level undo.
+    @discardableResult
+    func updateTaskManagement(anchorID: AnchorID, patch: TaskManagementPatch) async -> Bool {
+        guard let session = activeSession, !patch.isEmpty else { return false }
+        do {
+            let entry = try await session.patchPathCTaskManagement(anchorID: anchorID, patch: patch)
+            if entry != nil {
+                await refreshAfterMutation()
+            }
+            return entry != nil
+        } catch {
+            presentError(error)
+            return false
+        }
+    }
 }
