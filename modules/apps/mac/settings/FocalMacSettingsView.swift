@@ -1,0 +1,195 @@
+#if os(macOS)
+import AppKit
+import FocalCore
+import SwiftUI
+
+private enum FocalSettingsGroup: String, CaseIterable, Identifiable {
+    case system = "系统"
+    case capture = "捕获与剪藏"
+    var id: String { rawValue }
+}
+
+private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
+    case general
+    case desktopClip
+
+    var id: String { rawValue }
+
+    var group: FocalSettingsGroup {
+        switch self {
+        case .general: return .system
+        case .desktopClip: return .capture
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .general: return "通用与启动"
+        case .desktopClip: return "桌面剪藏"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .desktopClip: return "doc.on.clipboard.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .general: return .blue
+        case .desktopClip: return .indigo
+        }
+    }
+
+    var searchKeywords: [String] {
+        switch self {
+        case .general:
+            return ["general", "launch", "login", "startup", "boot", "开机", "自启", "启动", "通用", "登录项"]
+        case .desktopClip:
+            return [
+                "clip", "desktop", "markdown", "hotkey", "selection", "popover", "accessibility",
+                "folder", "tags", "inbox", "剪藏", "划词", "气泡", "快捷键", "目录", "标签", "收件箱", "辅助功能",
+            ]
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return true }
+        if title.lowercased().contains(q) || group.rawValue.lowercased().contains(q) { return true }
+        return searchKeywords.contains(where: { $0.lowercased().contains(q) })
+    }
+}
+
+/// Native macOS Settings window following Apple Native Design:
+/// `NavigationSplitView` sidebar with `22×22pt` gradient icon badges, `.searchable` bilingual filter,
+/// and instant-apply `.formStyle(.grouped)` detail forms.
+struct FocalMacSettingsView: View {
+    @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject var desktopClip: DesktopClipCoordinator
+    @ObservedObject var launchAtLogin: FocalLaunchAtLoginService
+
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var selection: FocalSettingsCategory? = .desktopClip
+    @State private var searchText: String = ""
+
+    private var filteredCategories: [FocalSettingsCategory] {
+        FocalSettingsCategory.allCases.filter { $0.matches(searchText) }
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            sidebarList
+                .navigationSplitViewColumnWidth(min: 215, ideal: 228, max: 256)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detailContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 740, idealWidth: 820, minHeight: 520, idealHeight: 600)
+        .onChange(of: filteredCategories) { _, next in
+            if let current = selection, !next.contains(current) {
+                selection = next.first
+            } else if selection == nil {
+                selection = next.first
+            }
+        }
+    }
+
+    private var sidebarList: some View {
+        List(selection: $selection) {
+            ForEach(FocalSettingsGroup.allCases) { group in
+                let items = filteredCategories.filter { $0.group == group }
+                if !items.isEmpty {
+                    Section(group.rawValue) {
+                        ForEach(items) { category in
+                            sidebarRow(category).tag(category)
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .searchable(text: $searchText, placement: .sidebar, prompt: "搜索")
+        .overlay {
+            if filteredCategories.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            }
+        }
+    }
+
+    private func sidebarRow(_ category: FocalSettingsCategory) -> some View {
+        HStack(spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .fill(category.tint.gradient)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                    )
+                Image(systemName: category.symbolName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 22, height: 22)
+            .accessibilityHidden(true)
+
+            Text(category.title)
+                .font(.body)
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch selection ?? .desktopClip {
+        case .general:
+            generalPane
+        case .desktopClip:
+            DesktopClipSettingsPane(coordinator: coordinator, desktopClip: desktopClip)
+        }
+    }
+
+    private var generalPane: some View {
+        Form {
+            Section("开机自启与常驻") {
+                Toggle("macOS 开机自动启动 Focal", isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.setEnabled($0) }
+                ))
+                LabeledContent("当前状态") {
+                    Text(launchAtLogin.statusDescription)
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("打开系统「登录项」设置") {
+                        launchAtLogin.openLoginItemsSettings()
+                    }
+                    Spacer()
+                    Button("刷新状态") {
+                        launchAtLogin.refreshStatus()
+                    }
+                }
+            }
+
+            Section("桌面剪藏协同") {
+                LabeledContent("全局热键") {
+                    Text("⌥⇧S（桌面剪藏） · ⌘⇧Space（QuickHUD）")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent("后台常驻") {
+                    Text("关闭主窗口后菜单栏与剪藏子系统仍保持运行")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("通用与启动")
+    }
+}
+#endif

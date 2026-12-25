@@ -42,9 +42,21 @@ targets:
     dependencies:
       - target: FocalCore_macOS
       - target: FocalDesign_macOS
+    info:
+      path: ../.generated/FocalMac-Info.plist
+      properties:
+        CFBundleDisplayName: Focal
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Focal 需要访问麦克风以支持语音快速捕获与端云混合转写。
+        NSSpeechRecognitionUsageDescription: Focal 需要语音识别权限以在本地生成任务草稿原文。
+        NSAppleEventsUsageDescription: Focal 桌面剪藏需要读取浏览器当前标签页的标题与网址。
+        CFBundleURLTypes:
+          - CFBundleURLName: com.focal.app.deeplink
+            CFBundleURLSchemes:
+              - focal
     settings:
       base:
-        GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_NAME: FocalMac
 

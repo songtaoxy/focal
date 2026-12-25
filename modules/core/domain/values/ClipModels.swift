@@ -145,6 +145,8 @@ public struct ClipSettings: Codable, Equatable, Sendable {
     public var capsuleEnabled: Bool
     public var alsoCreateInboxTask: Bool
     public var subfolderName: String
+    public var macHotkeyEnabled: Bool
+    public var macSelectionPopoverEnabled: Bool
 
     public init(
         dirMode: ClipDirectoryMode = .flat,
@@ -154,7 +156,9 @@ public struct ClipSettings: Codable, Equatable, Sendable {
         preferredFormat: ClipFormatMode = .markdown,
         capsuleEnabled: Bool = true,
         alsoCreateInboxTask: Bool = false,
-        subfolderName: String = "Clips"
+        subfolderName: String = "Clips",
+        macHotkeyEnabled: Bool = true,
+        macSelectionPopoverEnabled: Bool = true
     ) {
         self.dirMode = dirMode
         self.defaultTags = defaultTags
@@ -164,5 +168,27 @@ public struct ClipSettings: Codable, Equatable, Sendable {
         self.capsuleEnabled = capsuleEnabled
         self.alsoCreateInboxTask = alsoCreateInboxTask
         self.subfolderName = subfolderName
+        self.macHotkeyEnabled = macHotkeyEnabled
+        self.macSelectionPopoverEnabled = macSelectionPopoverEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case dirMode, defaultTags, quoteExcerpt, includeContext, preferredFormat
+        case capsuleEnabled, alsoCreateInboxTask, subfolderName
+        case macHotkeyEnabled, macSelectionPopoverEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.dirMode = try c.decodeIfPresent(ClipDirectoryMode.self, forKey: .dirMode) ?? .flat
+        self.defaultTags = try c.decodeIfPresent(String.self, forKey: .defaultTags) ?? ""
+        self.quoteExcerpt = try c.decodeIfPresent(Bool.self, forKey: .quoteExcerpt) ?? false
+        self.includeContext = try c.decodeIfPresent(Bool.self, forKey: .includeContext) ?? true
+        self.preferredFormat = try c.decodeIfPresent(ClipFormatMode.self, forKey: .preferredFormat) ?? .markdown
+        self.capsuleEnabled = try c.decodeIfPresent(Bool.self, forKey: .capsuleEnabled) ?? true
+        self.alsoCreateInboxTask = try c.decodeIfPresent(Bool.self, forKey: .alsoCreateInboxTask) ?? false
+        self.subfolderName = try c.decodeIfPresent(String.self, forKey: .subfolderName) ?? "Clips"
+        self.macHotkeyEnabled = try c.decodeIfPresent(Bool.self, forKey: .macHotkeyEnabled) ?? true
+        self.macSelectionPopoverEnabled = try c.decodeIfPresent(Bool.self, forKey: .macSelectionPopoverEnabled) ?? true
     }
 }

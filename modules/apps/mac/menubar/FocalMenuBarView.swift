@@ -12,6 +12,7 @@ struct FocalMenuBarView: View {
     let onOpenQuickHUD: () -> Void
     let onOpenInboxTriage: () -> Void
     let onOpenTodayView: () -> Void
+    var onOpenDesktopClip: () -> Void = {}
 
     @State private var archiveSummary: ArchiveDryRunSummary = .empty
     @State private var isScanningArchive = false
@@ -50,6 +51,13 @@ struct FocalMenuBarView: View {
                 .font(FocalTypography.caption)
                 .foregroundStyle(FocalColorPalette.secondaryText.color)
                 .lineLimit(1)
+            SettingsLink {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 12))
+                    .foregroundStyle(FocalColorPalette.secondaryText.color)
+            }
+            .buttonStyle(.plain)
+            .help("设置 (⌘,)")
         }
     }
 
@@ -190,10 +198,12 @@ struct FocalMenuBarView: View {
     }
 
     private var quickActionsSection: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button(action: onOpenQuickHUD) { Label("QuickHUD", systemImage: "bolt.fill").frame(maxWidth: .infinity) }
                 .buttonStyle(.bordered).controlSize(.small)
-            Button(action: onOpenInboxTriage) { Label("Inbox Triage", systemImage: "sparkles.rectangle.stack").frame(maxWidth: .infinity) }
+            Button(action: onOpenDesktopClip) { Label("剪藏", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered).controlSize(.small).help("触发桌面剪藏 (⌥⇧S)")
+            Button(action: onOpenInboxTriage) { Label("分拣", systemImage: "sparkles.rectangle.stack").frame(maxWidth: .infinity) }
                 .buttonStyle(.bordered).controlSize(.small)
             Button(action: onOpenTodayView) { Image(systemName: "sun.max") }
                 .buttonStyle(.bordered).controlSize(.small).help("打开今日视图 (focal://view/today)")
