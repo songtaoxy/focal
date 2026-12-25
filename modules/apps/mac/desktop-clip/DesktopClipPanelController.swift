@@ -11,6 +11,9 @@ private final class DesktopClipFloatingPanel: NSPanel {
 /// decoupled from Focal's task QuickHUD (`⌘⇧Space`).
 @MainActor
 final class DesktopClipPanelController: NSObject, NSWindowDelegate {
+    private static let defaultContentSize = NSSize(width: 580, height: 520)
+    private static let minContentSize = NSSize(width: 500, height: 420)
+
     private var panel: DesktopClipFloatingPanel?
     private var hostingController: NSHostingController<DesktopClipPanelView>?
     private weak var previousApp: NSRunningApplication?
@@ -31,6 +34,9 @@ final class DesktopClipPanelController: NSObject, NSWindowDelegate {
 
         let targetPanel = ensurePanel(rootView: rootView)
         hostingController?.rootView = rootView
+        if targetPanel.frame.width < Self.minContentSize.width || targetPanel.frame.height < Self.minContentSize.height {
+            targetPanel.setContentSize(Self.defaultContentSize)
+        }
 
         positionNearActiveScreen(targetPanel)
         if targetPanel.isMiniaturized {
@@ -68,7 +74,7 @@ final class DesktopClipPanelController: NSObject, NSWindowDelegate {
         hostingController = host
 
         let created = DesktopClipFloatingPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 580, height: 520),
+            contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -82,7 +88,10 @@ final class DesktopClipPanelController: NSObject, NSWindowDelegate {
         created.hidesOnDeactivate = false
         created.isReleasedWhenClosed = false
         created.contentViewController = host
-        created.contentMinSize = NSSize(width: 500, height: 420)
+        created.contentMinSize = Self.minContentSize
+        // Assigning contentViewController after contentRect shrinks an NSHostingController
+        // with empty sizingOptions down to 1x1 unless size is re-applied afterwards.
+        created.setContentSize(Self.defaultContentSize)
         created.delegate = self
 
         panel = created
