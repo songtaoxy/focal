@@ -69,7 +69,7 @@ struct MacEmptyRepoView: View {
 
                         if let goldenURL = goldenRepoURL {
                             Button {
-                                openWorkspace(at: goldenURL, id: "golden-repo", name: "golden-repo")
+                                openGoldenRepoSandbox(from: goldenURL)
                             } label: {
                                 Label("加载 golden-repo", systemImage: "sparkles")
                                     .font(FocalTypography.bodyMedium)
@@ -89,7 +89,7 @@ struct MacEmptyRepoView: View {
                             .font(FocalTypography.caption)
                             .foregroundStyle(FocalColorPalette.tertiaryText.color)
                     } else {
-                        Text("提示：sync bus 与派生 SQLite 索引将保存于 Application Support/Focal/，不会污染仓库目录。")
+                        Text("提示：golden-repo 将以沙箱副本载入 Application Support/Focal/，sync bus 与索引亦保存于此，不会污染仓库目录。")
                             .font(FocalTypography.caption)
                             .foregroundStyle(FocalColorPalette.tertiaryText.color)
                     }
@@ -113,6 +113,29 @@ struct MacEmptyRepoView: View {
             let slug = Self.safeSpaceID(for: folderName)
             openWorkspace(at: selectedURL, id: slug, name: folderName)
         }
+    }
+
+    private func openGoldenRepoSandbox(from sourceURL: URL) {
+        do {
+            let sandboxURL = try Self.prepareGoldenRepoSandbox(from: sourceURL)
+            openWorkspace(at: sandboxURL, id: "golden-repo", name: "golden-repo")
+        } catch {
+            coordinator.errorBannerMessage = "准备 golden-repo 沙箱副本失败：\(error.localizedDescription)"
+        }
+    }
+
+    static func prepareGoldenRepoSandbox(from sourceURL: URL) throws -> URL {
+        let fm = FileManager.default
+        let appSupportBase = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.temporaryDirectory
+        let focalRoot = appSupportBase.appendingPathComponent("Focal", isDirectory: true)
+        let sandboxURL = focalRoot.appendingPathComponent("golden-repo-sandbox", isDirectory: true)
+        try fm.createDirectory(at: focalRoot, withIntermediateDirectories: true)
+        if fm.fileExists(atPath: sandboxURL.path) {
+            try fm.removeItem(at: sandboxURL)
+        }
+        try fm.copyItem(at: sourceURL, to: sandboxURL)
+        return sandboxURL
     }
 
     private func openWorkspace(at repoURL: URL, id: String, name: String) {

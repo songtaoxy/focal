@@ -86,7 +86,8 @@ public final class InboxTriageDiffStore: ObservableObject {
 
     public func refreshAPIKeyStatus() {
         let secret = try? keychainVault.loadSecret(for: configuration.apiKeyAccount)
-        hasAPIKeyConfigured = !(secret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasLegacy = !(secret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        hasAPIKeyConfigured = hasLegacy || FocalDonutStore.shared.hasConfiguredRemoteKey
     }
 
     public func saveAPIKey(_ rawKey: String) throws {
@@ -129,10 +130,11 @@ public final class InboxTriageDiffStore: ObservableObject {
         let provider: any AIProviderPort
         if let customProvider {
             provider = customProvider
+        } else if FocalDonutStore.shared.hasConfiguredRemoteKey || FocalDonutStore.shared.allowLocalForPrivate {
+            provider = FocalDonutStore.shared.makeAIProviderPort()
         } else {
             refreshAPIKeyStatus()
             guard hasAPIKeyConfigured else {
-                // Still run local circuit-breaker classification if every item is private.
                 if inputItems.allSatisfy({ isPrivacyLocked($0) }) {
                     await executeRunner(using: DeepSeekProviderAdapter(configuration: configuration, keychainVault: keychainVault))
                     return

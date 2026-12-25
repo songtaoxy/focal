@@ -6,12 +6,14 @@ import SwiftUI
 private enum FocalSettingsGroup: String, CaseIterable, Identifiable {
     case system = "系统"
     case capture = "捕获与剪藏"
+    case intelligence = "AI 与模型"
     var id: String { rawValue }
 }
 
 private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     case general
     case desktopClip
+    case aiModels
 
     var id: String { rawValue }
 
@@ -19,6 +21,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .system
         case .desktopClip: return .capture
+        case .aiModels: return .intelligence
         }
     }
 
@@ -26,6 +29,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "通用与启动"
         case .desktopClip: return "桌面剪藏"
+        case .aiModels: return "AI 模型与助手"
         }
     }
 
@@ -33,6 +37,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return "gearshape.fill"
         case .desktopClip: return "doc.on.clipboard.fill"
+        case .aiModels: return "sparkles"
         }
     }
 
@@ -40,6 +45,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .blue
         case .desktopClip: return .indigo
+        case .aiModels: return .purple
         }
     }
 
@@ -51,6 +57,11 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
             return [
                 "clip", "desktop", "markdown", "hotkey", "selection", "popover", "accessibility",
                 "folder", "tags", "inbox", "剪藏", "划词", "气泡", "快捷键", "目录", "标签", "收件箱", "辅助功能",
+            ]
+        case .aiModels:
+            return [
+                "ai", "llm", "model", "donut", "deepseek", "openai", "anthropic", "gemini", "ollama", "mlx",
+                "api", "key", "slot", "skill", "privacy", "模型", "助手", "密钥", "槽位", "技能", "隐私",
             ]
         }
     }
@@ -70,6 +81,7 @@ struct FocalMacSettingsView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var desktopClip: DesktopClipCoordinator
     @ObservedObject var launchAtLogin: FocalLaunchAtLoginService
+    @ObservedObject var donutStore: FocalDonutStore
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var selection: FocalSettingsCategory? = .desktopClip
@@ -88,7 +100,7 @@ struct FocalMacSettingsView: View {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 740, idealWidth: 820, minHeight: 520, idealHeight: 600)
+        .frame(minWidth: 920, idealWidth: 980, minHeight: 540, idealHeight: 620)
         .onChange(of: filteredCategories) { _, next in
             if let current = selection, !next.contains(current) {
                 selection = next.first
@@ -150,6 +162,9 @@ struct FocalMacSettingsView: View {
             generalPane
         case .desktopClip:
             DesktopClipSettingsPane(coordinator: coordinator, desktopClip: desktopClip)
+        case .aiModels:
+            FocalDonutSettingsView(store: donutStore)
+                .navigationTitle("AI 模型与助手")
         }
     }
 

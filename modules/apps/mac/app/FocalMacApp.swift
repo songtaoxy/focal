@@ -63,6 +63,7 @@ struct FocalMacApp: App {
     @StateObject private var quickHUD: QuickHUDPanelController
     @StateObject private var focusTimer = FocusTimerController()
     @StateObject private var triageStore = InboxTriageDiffStore()
+    @StateObject private var donutStore = FocalDonutStore.shared
     @State private var showInboxTriage = false
     @State private var didBootstrapWave4 = false
 
@@ -167,7 +168,8 @@ struct FocalMacApp: App {
             FocalMacSettingsView(
                 coordinator: coordinator,
                 desktopClip: desktopClip,
-                launchAtLogin: launchAtLogin
+                launchAtLogin: launchAtLogin,
+                donutStore: donutStore
             )
         }
     }

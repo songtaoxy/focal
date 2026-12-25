@@ -41,6 +41,10 @@ CORE_FORBIDDEN_IMPORTS: Set[str] = {
     "FocalDesign",
     "FocalMac",
     "FocaliOS",
+    "DonutRuntime",
+    "DonutContext",
+    "DonutUI",
+    "DonutKit",
 }
 DOMAIN_FORBIDDEN_IMPORTS: Set[str] = {
     "SQLite3",
@@ -54,6 +58,10 @@ DESIGN_FORBIDDEN_IMPORTS: Set[str] = {
     "SQLite3",
     "FocalMac",
     "FocaliOS",
+    "DonutRuntime",
+    "DonutContext",
+    "DonutUI",
+    "DonutKit",
 }
 IMPORT_RE = re.compile(r"^\s*(?:@testable\s+)?import\s+(?:[a-z]+\s+)?([A-Za-z_][A-Za-z0-9_]*)")
 

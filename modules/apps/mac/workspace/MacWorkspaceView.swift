@@ -23,11 +23,7 @@ struct MacWorkspaceView: View {
                 .frame(minWidth: 780, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
             }
         }
-        .onChange(of: coordinator.activeSearchQuery) { _, newValue in
-            if searchDraft != newValue {
-                searchDraft = newValue
-            }
-        }
+        .onChange(of: coordinator.activeSearchQuery) { _, newValue in if searchDraft != newValue { searchDraft = newValue } }
     }
 
     private var sidebarContent: some View {
@@ -41,11 +37,8 @@ struct MacWorkspaceView: View {
                         .foregroundStyle(FocalColorPalette.primaryText.color)
                         .lineLimit(1)
                     Spacer()
-                    Button {
-                        Task { await coordinator.closeActiveSpace() }
-                    } label: {
-                        Image(systemName: "xmark.circle")
-                            .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                    Button { Task { await coordinator.closeActiveSpace() } } label: {
+                        Image(systemName: "xmark.circle").foregroundStyle(FocalColorPalette.tertiaryText.color)
                     }
                     .buttonStyle(.plain)
                     .help("关闭当前仓库")
@@ -122,10 +115,8 @@ struct MacWorkspaceView: View {
 
     private func sidebarSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(FocalTypography.caption).fontWeight(.semibold)
-                .foregroundStyle(FocalColorPalette.tertiaryText.color)
-                .padding(.horizontal, 8).padding(.bottom, 2)
+            Text(title).font(FocalTypography.caption).fontWeight(.semibold)
+                .foregroundStyle(FocalColorPalette.tertiaryText.color).padding(.horizontal, 8).padding(.bottom, 2)
             content()
         }
     }
@@ -183,6 +174,7 @@ struct MacWorkspaceView: View {
         .sheet(isPresented: $coordinator.isCreateTaskPresented) { NewTaskSheetView(coordinator: coordinator) }
         .sheet(isPresented: $coordinator.isCreateProjectPresented) { NewProjectSheetView(coordinator: coordinator) }
         .macInboxTriageSupport(coordinator: coordinator)
+        .macDonutAssistantSupport(coordinator: coordinator)
     }
 
     private var hasHeaderBanners: Bool {
@@ -215,9 +207,7 @@ struct MacWorkspaceView: View {
                     Text(draft.isEmpty ? "收到深链捕获请求（可按 ⌘⇧Space 唤起 QuickHUD 继续编辑）" : "深链捕获草稿：\(draft)")
                         .font(FocalTypography.caption)
                     Spacer()
-                    Button("忽略") { _ = coordinator.consumePendingCaptureDraft() }
-                        .buttonStyle(.plain)
-                        .font(FocalTypography.caption)
+                    Button("忽略") { _ = coordinator.consumePendingCaptureDraft() }.buttonStyle(.plain).font(FocalTypography.caption)
                 }
             }
         }
@@ -229,9 +219,7 @@ struct MacWorkspaceView: View {
                         .foregroundStyle(FocalColorPalette.statusBlocked.color)
                     Text(error).font(FocalTypography.caption).lineLimit(2)
                     Spacer()
-                    Button("关闭") { coordinator.dismissError() }
-                        .buttonStyle(.plain)
-                        .font(FocalTypography.caption)
+                    Button("关闭") { coordinator.dismissError() }.buttonStyle(.plain).font(FocalTypography.caption)
                 }
             }
         }

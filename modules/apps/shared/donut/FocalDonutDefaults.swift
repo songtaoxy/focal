@@ -1,0 +1,169 @@
+import Foundation
+import DonutKit
+
+/// Built-in provider identities, default presets, slot bindings, and Focal skills.
+public enum FocalDonutDefaults {
+    public static let deepSeekID = UUID(uuidString: "A1000001-F0CA-4D00-8000-000000000001")!
+    public static let openAIID = UUID(uuidString: "A1000002-F0CA-4D00-8000-000000000002")!
+    public static let anthropicID = UUID(uuidString: "A1000003-F0CA-4D00-8000-000000000003")!
+    public static let geminiID = UUID(uuidString: "A1000004-F0CA-4D00-8000-000000000004")!
+    public static let localOllamaID = UUID(uuidString: "A1000005-F0CA-4D00-8000-000000000005")!
+
+    public static let userDefaultsKey = "com.focal.app.donut.settings.v1"
+    public static let vaultService = "com.focal.app.donut.vault"
+    public static let legacyDeepSeekAccount = "deepseek-api-key"
+
+    public static let providers: [DonutProviderConfig] = [
+        DonutProviderConfig(
+            id: deepSeekID,
+            name: "DeepSeek",
+            preset: .deepseek,
+            protocolKind: .openAICompatible,
+            baseURL: URL(string: "https://api.deepseek.com")!,
+            authStyle: .bearer,
+            models: [
+                DonutModelDescriptor(modelID: "deepseek-chat", displayName: "DeepSeek Chat", supportsJSONSchema: true),
+                DonutModelDescriptor(modelID: "deepseek-reasoner", displayName: "DeepSeek Reasoner", supportsReasoning: true, supportsJSONSchema: true),
+            ],
+            isLocalEndpoint: false
+        ),
+        DonutProviderConfig(
+            id: openAIID,
+            name: "OpenAI",
+            preset: .openAI,
+            protocolKind: .openAICompatible,
+            baseURL: URL(string: "https://api.openai.com")!,
+            authStyle: .bearer,
+            models: [
+                DonutModelDescriptor(modelID: "gpt-4o-mini", displayName: "GPT-4o mini", supportsVision: true, supportsJSONSchema: true, supportsTools: true),
+            ],
+            isLocalEndpoint: false
+        ),
+        DonutProviderConfig(
+            id: anthropicID,
+            name: "Anthropic",
+            preset: .anthropic,
+            protocolKind: .anthropic,
+            baseURL: URL(string: "https://api.anthropic.com")!,
+            authStyle: .header(name: "x-api-key"),
+            models: [
+                DonutModelDescriptor(modelID: "claude-3-5-haiku-latest", displayName: "Claude 3.5 Haiku", supportsVision: true, supportsJSONSchema: true, supportsTools: true),
+            ],
+            isLocalEndpoint: false
+        ),
+        DonutProviderConfig(
+            id: geminiID,
+            name: "Gemini",
+            preset: .gemini,
+            protocolKind: .gemini,
+            baseURL: URL(string: "https://generativelanguage.googleapis.com")!,
+            authStyle: .bearer,
+            models: [
+                DonutModelDescriptor(modelID: "gemini-2.5-flash", displayName: "Gemini 2.5 Flash", supportsReasoning: true, supportsVision: true, supportsJSONSchema: true, supportsTools: true),
+            ],
+            isLocalEndpoint: false
+        ),
+        DonutProviderConfig(
+            id: localOllamaID,
+            name: "本地 Ollama / MLX",
+            preset: .ollama,
+            protocolKind: .ollamaNative,
+            baseURL: URL(string: "http://127.0.0.1:11434")!,
+            authStyle: .none,
+            models: [
+                DonutModelDescriptor(modelID: "qwen2.5:7b", displayName: "Qwen 2.5 7B (Local)", supportsJSONSchema: true),
+            ],
+            isLocalEndpoint: true
+        ),
+    ]
+
+    public static let slotBindings: [DonutSlot: DonutSlotBinding] = [
+        .fast: DonutSlotBinding(primary: DonutModelRef(providerID: deepSeekID, modelID: "deepseek-chat")),
+        .balanced: DonutSlotBinding(primary: DonutModelRef(providerID: deepSeekID, modelID: "deepseek-chat")),
+        .reasoning: DonutSlotBinding(primary: DonutModelRef(providerID: deepSeekID, modelID: "deepseek-reasoner")),
+        .vision: DonutSlotBinding(primary: DonutModelRef(providerID: geminiID, modelID: "gemini-2.5-flash")),
+        .local: DonutSlotBinding(primary: DonutModelRef(providerID: localOllamaID, modelID: "qwen2.5:7b")),
+    ]
+
+    public static let skills: [DonutSkill] = [
+        DonutSkill(
+            id: "focal.task-breakdown",
+            name: "任务拆解",
+            description: "将目标拆分为可执行的 Markdown 待办清单",
+            preferredSlot: .fast,
+            hostScopes: [.focal],
+            tags: ["triage", "breakdown"],
+            instructions: "将用户提供的目标或选中任务拆解为 3 到 6 条可直接执行的 Markdown 待办行，每行严格以 `- [ ] ` 开头，语言简洁具体，不要输出额外解释。"
+        ),
+        DonutSkill(
+            id: "focal.title-polish",
+            name: "标题与标签润色",
+            description: "优化任务标题表达并补充合适标签",
+            preferredSlot: .balanced,
+            hostScopes: [.focal],
+            tags: ["polish", "tags"],
+            instructions: "润色选中任务的标题，使其动词明确、结果清晰，并保留原意；可按需附加 1~2 个简短 `#标签`，仅返回润色后的任务文本。"
+        ),
+        DonutSkill(
+            id: "focal.today-review",
+            name: "今日重点复盘",
+            description: "提炼今日高优事项与推进建议",
+            preferredSlot: .reasoning,
+            hostScopes: [.focal],
+            tags: ["review", "focus"],
+            instructions: "基于提供的任务上下文提炼今日 3 个最核心的推进事项与阻塞排查建议，按 `- [ ] ` 待办或要点形式输出。"
+        ),
+    ]
+}
+
+/// Codable snapshot stored in Focal's private `UserDefaults` namespace.
+struct FocalDonutPersistedConfig: Codable, Equatable, Sendable {
+    var providers: [DonutProviderConfig]
+    var slotBindings: [String: DonutSlotBinding]
+    var allowLocalForPrivate: Bool
+    var defaultSlot: DonutSlot
+    var privacy: DonutPrivacyLevel
+    var confirmBeforeApply: Bool
+    var streamThrottleHz: Int
+    var appearance: DonutAppearanceMode
+    var skillsDirectoryPath: String
+
+    init(
+        providers: [DonutProviderConfig],
+        slotBindings: [DonutSlot: DonutSlotBinding],
+        allowLocalForPrivate: Bool,
+        embeddedConfig: DonutEmbeddedSettingsConfig
+    ) {
+        self.providers = providers
+        self.slotBindings = Dictionary(uniqueKeysWithValues: slotBindings.map { ($0.key.rawValue, $0.value) })
+        self.allowLocalForPrivate = allowLocalForPrivate
+        self.defaultSlot = embeddedConfig.defaultSlot
+        self.privacy = embeddedConfig.privacy
+        self.confirmBeforeApply = embeddedConfig.confirmBeforeApply
+        self.streamThrottleHz = embeddedConfig.streamThrottleHz
+        self.appearance = embeddedConfig.appearance
+        self.skillsDirectoryPath = embeddedConfig.skillsDirectoryPath
+    }
+
+    func decodedSlotBindings() -> [DonutSlot: DonutSlotBinding] {
+        var result: [DonutSlot: DonutSlotBinding] = [:]
+        for (raw, binding) in slotBindings {
+            if let slot = DonutSlot(rawValue: raw) {
+                result[slot] = binding
+            }
+        }
+        return result.isEmpty ? FocalDonutDefaults.slotBindings : result
+    }
+
+    func decodedEmbeddedConfig() -> DonutEmbeddedSettingsConfig {
+        DonutEmbeddedSettingsConfig(
+            hostID: .focal,
+            defaultSlot: defaultSlot,
+            privacy: privacy,
+            confirmBeforeApply: confirmBeforeApply,
+            streamThrottleHz: streamThrottleHz,
+            appearance: appearance,
+            skillsDirectoryPath: skillsDirectoryPath
+        )
+    }
+}
