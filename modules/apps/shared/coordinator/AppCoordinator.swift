@@ -17,6 +17,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var isClipVaultSelected: Bool = false
     @Published public internal(set) var clipVaultLocation: ResolvedClipStorageLocation?
     @Published public internal(set) var clipVaultItems: [ClipVaultItem] = []
+    @Published public var selectedClipVaultItem: ClipVaultItem?
     @Published public internal(set) var clipVaultPendingCount: Int = 0
     @Published public internal(set) var clipVaultLoading: Bool = false
     @Published public internal(set) var clipVaultLastConvertedAnchor: AnchorID?
@@ -95,7 +96,7 @@ public final class AppCoordinator: ObservableObject {
     public func closeActiveSpace() async {
         if let session = activeSession { await session.close() }
         activeSession = nil; activeSpace = nil; snapshot = nil
-        analyticsReport = nil; isAnalyticsSelected = false; isClipVaultSelected = false; cachedProjectHierarchy = []; selectedProjectPath = nil
+        analyticsReport = nil; isAnalyticsSelected = false; isClipVaultSelected = false; selectedClipVaultItem = nil; cachedProjectHierarchy = []; selectedProjectPath = nil
         searchResults = nil; activeSearchQuery = ""
         undoState = .empty; highlightedTaskAnchor = nil
     }

@@ -62,6 +62,7 @@ struct ClipVaultView: View {
         }
         .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
         .onAppear {
+            syncSelectedClipVaultItem()
             Task { await coordinator.refreshClipVault() }
         }
         .onChange(of: coordinator.clipVaultItems) { _, items in
@@ -69,7 +70,18 @@ struct ClipVaultView: View {
                !items.contains(where: { $0.relativePath == selected }) {
                 selectedRelativePath = filteredItems.first?.relativePath
             }
+            syncSelectedClipVaultItem()
         }
+        .onChange(of: selectedRelativePath) { _, _ in
+            syncSelectedClipVaultItem()
+        }
+        .onChange(of: filteredItems) { _, _ in
+            syncSelectedClipVaultItem()
+        }
+    }
+
+    private func syncSelectedClipVaultItem() {
+        coordinator.selectedClipVaultItem = selectedItem
     }
 
     private var topBar: some View {

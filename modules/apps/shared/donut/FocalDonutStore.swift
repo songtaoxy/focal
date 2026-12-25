@@ -16,12 +16,26 @@ public final class FocalDonutStore: ObservableObject {
     @Published public var embeddedConfig: DonutEmbeddedSettingsConfig {
         didSet { persist() }
     }
+    @Published public var selectedModelRef: DonutModelRef? {
+        didSet { persistSelection() }
+    }
+    @Published public var selectedThinkingEffort: DonutThinkingEffort {
+        didSet { persistSelection() }
+    }
+    @Published public private(set) var isRefreshingModels: Bool = false
     @Published public private(set) var configuredProviderIDs: Set<UUID> = []
     @Published public private(set) var skills: [DonutSkill] = FocalDonutDefaults.skills
 
     public let router: CapabilityRouter
     public let vault: CredentialVault
     public let engine: DonutRuntimeEngine
+
+    private static let selectionDefaultsKey = "com.focal.app.donut.selection.v1"
+
+    private struct PersistedSelection: Codable {
+        var selectedModelRef: DonutModelRef?
+        var selectedThinkingEffort: DonutThinkingEffort
+    }
 
     private let defaults: UserDefaults
     private let legacyVault: SystemKeychainVault
@@ -34,12 +48,17 @@ public final class FocalDonutStore: ObservableObject {
         self.legacyVault = legacyVault
 
         let loaded = Self.loadPersistedConfig(from: defaults)
+        let loadedSelection = Self.loadPersistedSelection(from: defaults)
         let initialProviders = loaded?.providers ?? FocalDonutDefaults.providers
         let initialBindings = loaded?.decodedSlotBindings() ?? FocalDonutDefaults.slotBindings
+        let initialEmbeddedConfig = loaded?.decodedEmbeddedConfig() ?? DonutEmbeddedSettingsConfig(hostID: .focal)
         self.providers = initialProviders
         self.slotBindings = initialBindings
         self.allowLocalForPrivate = loaded?.allowLocalForPrivate ?? false
-        self.embeddedConfig = loaded?.decodedEmbeddedConfig() ?? DonutEmbeddedSettingsConfig(hostID: .focal)
+        self.embeddedConfig = initialEmbeddedConfig
+        self.selectedModelRef = loadedSelection?.selectedModelRef
+            ?? initialBindings[initialEmbeddedConfig.defaultSlot]?.primary
+        self.selectedThinkingEffort = loadedSelection?.selectedThinkingEffort ?? .medium
 
         let fallbackURL = Self.defaultVaultFallbackURL()
         let vaultInstance = CredentialVault(service: FocalDonutDefaults.vaultService, fallbackFileURL: fallbackURL)
@@ -118,6 +137,32 @@ public final class FocalDonutStore: ObservableObject {
         configuredProviderIDs = configured
     }
 
+    public func refreshAllModels() async {
+        guard !isRefreshingModels else { return }
+        isRefreshingModels = true
+        defer { isRefreshingModels = false }
+        var didUpdateAny = false
+        for provider in providers {
+            guard isProviderConfigured(provider.id) else { continue }
+            await router.upsertProvider(provider)
+            do {
+                let fetched = try await engine.fetchModels(for: provider.id)
+                guard !fetched.isEmpty,
+                      let idx = providers.firstIndex(where: { $0.id == provider.id }) else {
+                    continue
+                }
+                providers[idx].models = fetched
+                await router.upsertProvider(providers[idx])
+                didUpdateAny = true
+            } catch {
+                continue
+            }
+        }
+        if didUpdateAny {
+            persist()
+        }
+    }
+
     private func bootstrapSecrets() async {
         let currentDeepSeek = await vault.getSecret(for: FocalDonutDefaults.deepSeekID).secret
         if (currentDeepSeek?.isEmpty ?? true),
@@ -126,6 +171,21 @@ public final class FocalDonutStore: ObservableObject {
             _ = try? await vault.setSecret(legacy.trimmingCharacters(in: .whitespacesAndNewlines), for: FocalDonutDefaults.deepSeekID)
         }
         await refreshConfiguredProviders()
+    }
+
+    private func persistSelection() {
+        let payload = PersistedSelection(
+            selectedModelRef: selectedModelRef,
+            selectedThinkingEffort: selectedThinkingEffort
+        )
+        if let encoded = try? JSONEncoder().encode(payload) {
+            defaults.set(encoded, forKey: Self.selectionDefaultsKey)
+        }
+    }
+
+    private static func loadPersistedSelection(from defaults: UserDefaults) -> PersistedSelection? {
+        guard let data = defaults.data(forKey: selectionDefaultsKey) else { return nil }
+        return try? JSONDecoder().decode(PersistedSelection.self, from: data)
     }
 
     private func persist() {
