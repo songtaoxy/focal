@@ -13,7 +13,8 @@ final class SmartGridAggregator {
         t.anchor_id, t.project_path, t.section, t.line_number, t.indent_level,
         t.parent_anchor_id, t.status, t.title, t.notes_json, t.priority,
         t.tags_text, t.is_private, t.due, t.scheduled, t.done, t.remind,
-        t.est_minutes, t.act_minutes, t.recurrence, t.custom_cols_json, t.raw_line
+        t.est_minutes, t.act_minutes, t.recurrence, t.custom_cols_json, t.raw_line,
+        t.management_json
         """
 
     private static let sqlFetchByAnchor =
@@ -151,10 +152,12 @@ final class SmartGridAggregator {
         let recurrence = SQLiteConnection.columnOptionalString(stmt, at: 18)
         let colsJSON = SQLiteConnection.columnString(stmt, at: 19)
         let rawLine = SQLiteConnection.columnString(stmt, at: 20)
+        let mgmtJSON = SQLiteConnection.columnString(stmt, at: 21)
 
         let notes = decodeStringArray(notesJSON)
         let tags = tagsText.isEmpty ? [] : tagsText.split(separator: " ").map(String.init)
         let customCols = decodeDictionary(colsJSON)
+        let management = decodeManagement(mgmtJSON)
 
         let meta = InlineMeta(
             priority: priority,
@@ -167,7 +170,8 @@ final class SmartGridAggregator {
             estimatedMinutes: estMinutes,
             actualMinutes: actMinutes,
             recurrence: recurrence,
-            customColumns: customCols
+            customColumns: customCols,
+            management: management
         )
 
         return TaskNode(
@@ -212,6 +216,15 @@ final class SmartGridAggregator {
         guard !json.isEmpty, let data = json.data(using: .utf8),
               let result = try? decoder.decode([String: String].self, from: data) else {
             return [:]
+        }
+        return result
+    }
+
+    private func decodeManagement(_ json: String) -> TaskManagementMeta? {
+        guard !json.isEmpty, let data = json.data(using: .utf8),
+              let result = try? decoder.decode(TaskManagementMeta.self, from: data),
+              !result.isEmpty else {
+            return nil
         }
         return result
     }

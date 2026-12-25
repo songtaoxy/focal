@@ -121,7 +121,7 @@ struct FocalVaultStoreV3Tests {
         #expect(subtreeRollup.estimatedMinutesSum == 90)
 
         let store = try FocalTaskStore(databaseURL: dbURL)
-        #expect(try await store.schemaVersion() == 3)
+        #expect(try await store.schemaVersion() == SchemaMigrations.currentVersion)
         let changed1 = try await store.syncVaultScan(vault: vault, scan: scan1)
         #expect(changed1 == 4)
         #expect(try Self.querySingleInt(dbPath: dbURL.path, sql: "SELECT COUNT(*) FROM vault_mounts;") == 2)

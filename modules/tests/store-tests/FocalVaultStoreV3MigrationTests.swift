@@ -77,7 +77,7 @@ struct FocalVaultStoreV3MigrationTests {
                 """)
             try SchemaMigrations.migrateIfNeeded(connection: conn)
             try SchemaMigrations.migrateIfNeeded(connection: conn)
-            #expect(try conn.querySingleInt64("PRAGMA user_version;") == 3)
+            #expect(try conn.querySingleInt64("PRAGMA user_version;") == 4)
         }
 
         #expect(try Self.tableExists(dbPath: dbURL.path, name: "vault_mounts"))

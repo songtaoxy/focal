@@ -29,8 +29,24 @@ extension PathCStoreIndexer {
             recurrence, custom_cols_json, raw_line,
             file_path, root_anchor_id, tree_depth, tree_path, order_key,
             body_markdown, archived_from, is_archived, file_mtime, content_hash,
-            project_id, parent_project_id, mount_id, record_kind
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            project_id, parent_project_id, mount_id, record_kind,
+            code, task_type, task_subtype, owner, progress, progress_mode,
+            weight, start_date, actual_start, rem_minutes,
+            milestone, summary, remark, blocked_reason,
+            risk, source, external_ref, management_json
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?
+        );
         """
 
     private static let sqlInsertMeta = """
@@ -79,6 +95,7 @@ extension PathCStoreIndexer {
         let leafDone: Int64 = (isLeaf == 1 && task.status == .done) ? 1 : 0
         let leafEst: Int64 = isLeaf == 1 ? Int64(task.meta.estimatedMinutes ?? 0) : 0
         let leafAct: Int64 = isLeaf == 1 ? Int64(task.meta.actualMinutes ?? 0) : 0
+        let mgmt = task.meta.management
         try stmtCache.run(Self.sqlUpsertTask, bindings: [
             .text(task.anchorID.rawValue), .text(task.projectPath), .text(task.section),
             .int(Int64(task.lineNumber)), .int(Int64(task.indentLevel)),
@@ -101,6 +118,24 @@ extension PathCStoreIndexer {
             .int((extras?.isArchived ?? false) ? 1 : 0), .double(mtime), .text(hash),
             meta.projectID.map { .text($0) } ?? .null, meta.parentProjectID.map { .text($0) } ?? .null,
             meta.mountID.map { .text($0) } ?? .null, .text(meta.recordKind.rawValue),
+            mgmt?.code.map { .text($0) } ?? .null,
+            mgmt?.type.map { .text($0.rawValue) } ?? .null,
+            mgmt?.subtype.map { .text($0) } ?? .null,
+            mgmt?.owner.map { .text($0) } ?? .null,
+            mgmt?.progress.map { .int(Int64($0)) } ?? .null,
+            mgmt?.progressMode.map { .text($0.rawValue) } ?? .null,
+            mgmt?.weight.map { .double($0) } ?? .null,
+            mgmt?.start.map { .text($0) } ?? .null,
+            mgmt?.actualStart.map { .text($0) } ?? .null,
+            mgmt?.remainingMinutes.map { .int(Int64($0)) } ?? .null,
+            mgmt?.milestone.map { .text($0) } ?? .null,
+            mgmt?.summary.map { .text($0) } ?? .null,
+            mgmt?.remark.map { .text($0) } ?? .null,
+            mgmt?.blockedReason.map { .text($0) } ?? .null,
+            mgmt?.risk.map { .text($0.rawValue) } ?? .null,
+            mgmt?.source.map { .text($0) } ?? .null,
+            mgmt?.externalRef.map { .text($0) } ?? .null,
+            .text(encodeManagement(mgmt)),
         ])
     }
 
@@ -111,6 +146,14 @@ extension PathCStoreIndexer {
         }
         for (key, value) in task.meta.customColumns {
             try stmtCache.run(Self.sqlInsertMeta, bindings: [.text(anchor), .text(task.projectPath), .text("col"), .text(key), .text(value)])
+        }
+        if let mgmt = task.meta.management {
+            for member in mgmt.members {
+                try stmtCache.run(Self.sqlInsertMeta, bindings: [.text(anchor), .text(task.projectPath), .text("member"), .text("member"), .text(member)])
+            }
+            for dep in mgmt.dependsOn {
+                try stmtCache.run(Self.sqlInsertMeta, bindings: [.text(anchor), .text(task.projectPath), .text("depends_on"), .text("depends_on"), .text(dep.rawValue)])
+            }
         }
         try stmtCache.run(Self.sqlInsertFTS, bindings: [
             .text(anchor), .text(task.projectPath),
@@ -127,6 +170,11 @@ extension PathCStoreIndexer {
 
     private func encodeStringArray(_ items: [String]) -> String {
         guard !items.isEmpty, let data = try? encoder.encode(items) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func encodeManagement(_ mgmt: TaskManagementMeta?) -> String {
+        guard let mgmt, !mgmt.isEmpty, let data = try? encoder.encode(mgmt) else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
 }

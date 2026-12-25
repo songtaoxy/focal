@@ -35,6 +35,9 @@ public enum TaskGroupKey: Sendable, Equatable, Hashable, Codable {
     case priority
     case project
     case section
+    case owner
+    case type
+    case milestone
     case customColumn(String)
 }
 
@@ -55,6 +58,19 @@ public struct TaskGroupRollup: Sendable, Equatable, Hashable, Codable {
     public let doneLeafCount: Int
     public let estimatedMinutesSum: Int
     public let actualMinutesSum: Int
+    public let activeLeafCount: Int
+    public let weightedProgressNumerator: Double
+    public let weightedProgressWeightSum: Double
+
+    /// Exact active-leaf weighted progress in `0...100` (`0` when no active weight exists).
+    public var weightedProgressValue: Double {
+        weightedProgressWeightSum > 0 ? weightedProgressNumerator / weightedProgressWeightSum : 0
+    }
+
+    /// Rounded active-leaf weighted progress per `x-focal-rollup.weightedProgressFormula`.
+    public var weightedProgress: Int {
+        weightedProgressWeightSum > 0 ? Int(weightedProgressValue.rounded()) : 0
+    }
 
     public init(
         groupLabel: String,
@@ -62,7 +78,10 @@ public struct TaskGroupRollup: Sendable, Equatable, Hashable, Codable {
         leafCount: Int,
         doneLeafCount: Int,
         estimatedMinutesSum: Int,
-        actualMinutesSum: Int
+        actualMinutesSum: Int,
+        activeLeafCount: Int = 0,
+        weightedProgressNumerator: Double = 0,
+        weightedProgressWeightSum: Double = 0
     ) {
         self.groupLabel = groupLabel
         self.totalCount = totalCount
@@ -70,6 +89,9 @@ public struct TaskGroupRollup: Sendable, Equatable, Hashable, Codable {
         self.doneLeafCount = doneLeafCount
         self.estimatedMinutesSum = estimatedMinutesSum
         self.actualMinutesSum = actualMinutesSum
+        self.activeLeafCount = activeLeafCount
+        self.weightedProgressNumerator = weightedProgressNumerator
+        self.weightedProgressWeightSum = weightedProgressWeightSum
     }
 }
 
