@@ -22,14 +22,14 @@
 - 10,000 条任务 SQLite（WAL + 256MB mmap）多维分组、树保序与叶子节点防重算 Rollup 聚合 < 2.0ms。
 - UI 帧率锁死 120Hz（主线程单帧业务开销 < 2.5ms，禁止主线程任何磁盘、数据库或网络 I/O）。
 
-## §4. Focal Path C（一任务一 `.md`）存储与元数据契约 v2.0
+## §4. Focal Unified Vault（多库多目录 + 显式元数据）存储契约 v3.0
 
-- 目录仅映射层级项目：`inbox/<slug>--<id>.md` | `areas/<path...>/<slug>--<id>.md`（可选 `_project.md` 存项目元信息与概览正文）| `archive/YYYY-MM/<slug>--<id>.md`（扁平按月分桶，原项目路径记于 Frontmatter `archived_from`）| `assets/YYYY-MM/` | `views/*.json`。前缀 `_` 保留为容器元文件，不计入任务实体。
-- 命名规则：`<slug>--<id>.md`（创建时由标题生成可读前缀，后续改标题默认不改文件名，身份唯一锚定于 6 位小写 Crockford Base32 `id`）。
-- 层级任务树：严格禁止用子目录表达子任务；任意深度任务树由同项目目录下的 Frontmatter `parent` + `order`（Fractional Indexing / 整数 `order_key`）表达，重挂或排序零目录搬迁。
-- 五态：`todo` (`[ ]`) | `doing` (`[-]`) | `blocked` (`[!]`) | `done` (`[x]`) | `canceled` (`[~]`)。
-- Frontmatter 结构化字段：`id` | `title` | `status` | `parent` | `section` | `order` | `priority` (`p0`~`p3`) | `tags` | `private`（触发网络层物理熔断）| `due`/`sched`/`done`/`remind` | `est`/`act` | `rec` | `custom`（动态多维列）| `archived_from` | `created`/`updated`；正文为自由 Markdown 文档。
-- 同步防风暴：`mirror/` 仅传递压缩同步快照包，`_inbox_spool/` 与 `_ops_wal/` 传递原子新建与 HLC 字段级增量，由 macOS `Reconciler` 统一落盘为一任务一 `.md`。
+- 统一多库与多目录（Multi-Vault & Multi-Mount）：主任务库与剪藏库合一为 Vault；支持创建多个 Vault，冷启动默认进入上次打开的 Vault；每个 Vault 可挂载 `1..N` 个本地或 iCloud 目录（默认提供 1 个主写入目录），排除规则支持同步落盘主目录 `.focal/vault.json`，SQLite 派生索引严格隔离于本机 `Application Support`（`vault_<id>.sqlite`），归档严格在所属挂载目录内就近落盘（`archive/YYYY-MM/`）。
+- 目录过滤与剪枝：支持全局默认与单 Vault 三级过滤策略（`inherit` / `extend` / `override`），覆盖隐藏项开关、具体忽略目录/文件及目录/文件正则表达式（确定性 FNV-1a 64-bit 签名触发增量重扫）。
+- 项目识别与层级（`focal_project.md`）：挂载根下任意含 `focal_project.md` 的目录识别为 Focal 项目；由其 YAML 头 `id`（唯一项目 ID）与 `parent_id` 组织项目/子项目树（`parent_id` 非空时优先跨目录按 ID 组树；为空时自动继承最近物理祖先项目目录；`parent_id: root` 强制置顶）。记录按最近祖先 `focal_project.md` 归属项目，无则入库级收集箱。
+- 记录准入与剪藏分流（`task: Y` / `clip: Y`）：扫描器通过首 `1KB` 零拷贝嗅探 + SQLite 负向 `mtime` 缓存，仅准入 YAML 头含 `task: Y`（行动任务）或 `clip: Y`（剪藏资料，不污染待办计数，支持一键无损补 `task: Y` 转待办）的 `.md` 文件，同目录普通外部笔记零干扰；创建/记录时自动生成 6 位小写 Crockford Base32 `id`（外部手写缺 `id` 时无损自愈补写）。
+- 层级任务树与字段：任意深度任务树由 Frontmatter `parent_id`（兼容读取旧 `parent`，统一写出 `parent_id`）+ `order` 表达；五态 `todo` | `doing` | `blocked` | `done` | `canceled`；其余结构化字段含 `title` | `status` | `section` | `priority` (`p0`~`p3`) | `tags` | `private` | `due`/`sched`/`done`/`remind` | `est`/`act` | `rec` | `custom` | `archived_from` | `created`/`updated`，正文与未知扩展 YAML 键（如剪藏 `url`/`site`/`sourceApp`）无损保留。
+- 同步防风暴：`mirror/` 仅传递压缩同步快照包，`_inbox_spool/` 与 `_ops_wal/` 传递原子新建与 HLC 字段级增量，由 macOS `Reconciler` 统一落盘为一记录一 `.md`。
 
 ## §5. 极致视觉与流体交互准则
 
