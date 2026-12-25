@@ -7,7 +7,7 @@ import Foundation
 public extension AppCoordinator {
     private static var vaultScopeHolder = VaultSecurityScopeHolder()
 
-    /// Migrates legacy workspace + clip vault on first upgrade, then restores `lastActiveVaultID`.
+    /// Migrates legacy workspace + clip vault on first upgrade, then opens the default Vault.
     @discardableResult
     func bootstrapVaults(
         store: VaultRegistryStore = VaultRegistryStore(),
@@ -18,8 +18,8 @@ public extension AppCoordinator {
         _ = store.migrateLegacyIfNeeded(workspaceStore: workspaceStore, clipResolver: clipResolver)
         vaultFilterConfig = store.globalFilterConfig()
         registeredVaults = store.allVaults()
-        guard let last = store.lastActiveVault() else { return false }
-        await openVault(last, store: store, deviceID: deviceID)
+        guard let target = store.defaultVault() else { return false }
+        await openVault(target, store: store, deviceID: deviceID)
         return activeVault != nil
     }
 
@@ -101,6 +101,19 @@ public extension AppCoordinator {
         }
     }
 
+    func setDefaultVault(id: String, store: VaultRegistryStore = VaultRegistryStore()) async {
+        do {
+            let updated = try store.setDefaultVault(id: id)
+            registeredVaults = store.allVaults()
+            if activeVault?.id == id {
+                activeVault = updated
+                activeSpace = updated.toSpaceDescriptor()
+            }
+        } catch {
+            presentError(error)
+        }
+    }
+
     func switchVault(id: String, store: VaultRegistryStore = VaultRegistryStore()) async {
         guard let target = store.vault(id: id) else {
             presentError(VaultRegistryError.vaultNotFound(id))
@@ -127,7 +140,7 @@ public extension AppCoordinator {
         store.deleteVault(id: id)
         registeredVaults = store.allVaults()
         guard wasActive else { return }
-        if let fallback = store.lastActiveVault() {
+        if let fallback = store.defaultVault() ?? store.lastActiveVault() {
             await openVault(fallback, store: store)
         } else {
             Self.vaultScopeHolder.endAll()

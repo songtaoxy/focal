@@ -93,7 +93,8 @@ struct VaultDirectoriesSettingsPane: View {
                     }
                 )) {
                     ForEach(coordinator.registeredVaults) { vault in
-                        Text("\(vault.name)（\(vault.mounts.count) 个目录）").tag(vault.id)
+                        let suffix = vault.isDefault ? " · 默认" : ""
+                        Text("\(vault.name)（\(vault.mounts.count) 个目录）\(suffix)").tag(vault.id)
                     }
                 }
             }
@@ -113,6 +114,19 @@ struct VaultDirectoriesSettingsPane: View {
                             Text(vault.id)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
+                            if vault.isDefault {
+                                Text("启动默认")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                            } else {
+                                Button("设为默认") {
+                                    Task { await coordinator.setDefaultVault(id: vault.id) }
+                                }
+                                .controlSize(.small)
+                            }
                             Button("重命名库") {
                                 vaultNameDraft = vault.name
                                 isRenamingVault = true
@@ -153,9 +167,12 @@ struct VaultDirectoriesSettingsPane: View {
                     onRequestUnmount: { pendingUnmount = (vault.id, mount) }
                 )
             }
-            HStack {
-                Button { addFolder(to: vault) } label: {
-                    Label("添加挂载目录…", systemImage: "folder.badge.plus")
+            HStack(spacing: 8) {
+                Button { addFolders(to: vault, preferICloud: false) } label: {
+                    Label("添加本地目录…", systemImage: "folder.badge.plus")
+                }
+                Button { addFolders(to: vault, preferICloud: true) } label: {
+                    Label("添加 iCloud 目录…", systemImage: "icloud.and.arrow.down")
                 }
                 Spacer()
                 Button("刷新连接状态") { coordinator.refreshVaultMountStates(for: vault) }
@@ -185,7 +202,7 @@ struct VaultDirectoriesSettingsPane: View {
             }
             LabeledContent("最近扫描诊断") {
                 Text(coordinator.vaultDiagnostics.isEmpty ? "无异常" : "\(coordinator.vaultDiagnostics.count) 项提示")
-                    .foregroundStyle(coordinator.vaultDiagnostics.isEmpty ? .secondary : .orange)
+                    .foregroundStyle(coordinator.vaultDiagnostics.isEmpty ? Color.secondary : Color.orange)
             }
         }
     }
@@ -208,16 +225,28 @@ struct VaultDirectoriesSettingsPane: View {
         Task { await coordinator.updateVaultClipSubdirectory(vaultID: vault.id, subdirectory: normalized) }
     }
 
-    private func addFolder(to vault: VaultDescriptor) {
+    private func addFolders(to vault: VaultDescriptor, preferICloud: Bool) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.prompt = "挂载到 \(vault.name)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let isICloud = url.path.contains("Mobile Documents")
-        Task { await coordinator.addVaultMount(vaultID: vault.id, folderURL: url, isICloudBacked: isICloud) }
+        if preferICloud {
+            let icloudRoot = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+            if FileManager.default.fileExists(atPath: icloudRoot.path) {
+                panel.directoryURL = icloudRoot
+            }
+        }
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        let urls = panel.urls
+        Task {
+            for url in urls {
+                let isICloud = preferICloud || url.path.contains("Mobile Documents")
+                await coordinator.addVaultMount(vaultID: vault.id, folderURL: url, isICloudBacked: isICloud)
+            }
+        }
     }
 }
 #endif

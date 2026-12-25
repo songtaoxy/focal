@@ -88,7 +88,7 @@ struct ClipVaultView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text("iCloud 摘录")
+                    Text("摘录")
                         .font(FocalTypography.sectionHeader)
                         .foregroundStyle(FocalColorPalette.primaryText.color)
                     if let loc = coordinator.clipVaultLocation {

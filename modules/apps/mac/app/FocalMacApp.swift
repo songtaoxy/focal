@@ -180,6 +180,7 @@ struct FocalMacApp: App {
         launchAtLogin.bootstrapDefaultIfNeeded()
         desktopClip.start()
         await coordinator.bindSpaceRegistry(spaceRegistry)
+        await coordinator.bootstrapVaults()
         #if canImport(UserNotifications)
         coordinator.bindNotificationScheduler(notificationScheduler)
         if Self.hasValidAppBundle() {
