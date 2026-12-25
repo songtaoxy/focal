@@ -1,44 +1,94 @@
 import Foundation
 
-/// Codec for optional `_project.md` metadata files describing hierarchical project directories.
+/// Codec for `focal_project.md` (and legacy `_project.md`) directory metadata files.
 public enum ProjectNodeCodec {
-    /// Builds an inferred `ProjectNode` for a directory under `areas/` when no `_project.md` exists.
-    public static func inferred(projectPath: String) -> ProjectNode {
-        ProjectNode(projectPath: projectPath, hasMetaFile: false)
+    public static let metaFileName = "focal_project.md"
+    public static let legacyMetaFileName = "_project.md"
+
+    /// Returns `true` when `fileName` is `focal_project.md` or legacy `_project.md`.
+    public static func isProjectMetaFile(_ fileName: String) -> Bool {
+        fileName == metaFileName || fileName == legacyMetaFileName
     }
 
-    /// Parses a `_project.md` file into a `ProjectNode`.
-    public static func parse(data: Data, projectPath: String, metaMtime: Double = 0) throws -> ProjectNode {
+    /// Normalizes a project directory path, stripping trailing `focal_project.md` or `_project.md`.
+    public static func normalizeProjectPath(_ raw: String) -> String {
+        var path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\", with: "/")
+        while path.hasPrefix("/") { path.removeFirst() }
+        while path.hasSuffix("/") { path.removeLast() }
+        if path.hasSuffix("/\(metaFileName)") {
+            path = String(path.dropLast("/\(metaFileName)".count))
+        } else if path == metaFileName {
+            path = ""
+        }
+        return ProjectNode.normalizePath(path)
+    }
+
+    /// Builds an inferred `ProjectNode` for a directory when no `focal_project.md` exists.
+    public static func inferred(
+        projectPath: String,
+        mountID: String? = nil,
+        parentProjectID: String? = nil
+    ) -> ProjectNode {
+        ProjectNode(
+            projectPath: normalizeProjectPath(projectPath),
+            hasMetaFile: false,
+            parentProjectID: parentProjectID,
+            mountID: mountID
+        )
+    }
+
+    /// Parses a `focal_project.md` (or legacy `_project.md`) file into a `ProjectNode`.
+    public static func parse(
+        data: Data,
+        projectPath: String,
+        metaMtime: Double = 0,
+        mountID: String? = nil
+    ) throws -> ProjectNode {
         guard let text = String(data: data, encoding: .utf8) else { throw PathCCodecError.invalidUTF8 }
         let eol: LineEnding = text.contains("\r\n") ? .crlf : .lf
-        let (fmBody, rawFM, body) = split(text)
-        let parsed = TaskFrontmatterCodec.parseYAMLMap(fmBody)
+        let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
+        let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
         let s = parsed.scalars
         let customCols = parseList(s["custom_columns"])
-        let normalized = ProjectNode.normalizePath(projectPath)
+        let normalized = normalizeProjectPath(projectPath)
         let fallbackSlug = normalized.split(separator: "/").last.map(String.init) ?? ""
+        let resolvedTitle = s["title"].flatMap { $0.isEmpty ? nil : $0 } ?? (fallbackSlug.isEmpty ? "root" : fallbackSlug)
+        let projectID = TaskFrontmatterYAML.emptyToNil(s["id"])
+        let parentProjectID = TaskFrontmatterYAML.emptyToNil(s["parent_id"])
         return ProjectNode(
             projectPath: normalized,
             slug: fallbackSlug,
-            title: s["title"].flatMap { $0.isEmpty ? nil : $0 } ?? fallbackSlug,
+            title: resolvedTitle,
             status: s["status"].flatMap { $0.isEmpty ? nil : $0 } ?? "active",
             orderKey: s["order"].flatMap { $0.isEmpty ? nil : $0 } ?? "a0",
             icon: s["icon"].flatMap { $0.isEmpty ? nil : $0 },
             customColumns: customCols,
-            bodyMarkdown: body,
+            bodyMarkdown: String(data: split.bodyBytes, encoding: .utf8) ?? "",
             hasMetaFile: true,
             metaMtime: metaMtime,
             frontmatter: s,
             lineEnding: eol,
-            rawFrontmatter: rawFM
+            rawFrontmatter: split.rawFrontmatter,
+            projectID: projectID,
+            parentProjectID: parentProjectID,
+            mountID: mountID
         )
     }
 
-    /// Serializes a `ProjectNode` into `_project.md` bytes.
+    /// Serializes a `ProjectNode` into canonical `focal_project.md` YAML + body bytes.
     public static func serialize(_ node: ProjectNode) -> Data {
         let eol = node.lineEnding.rawValue
         var lines: [String] = ["---"]
-        if let id = node.frontmatter["id"], !id.isEmpty { lines.append("id: \(id)") }
+        let resolvedID = node.projectID.flatMap { $0.isEmpty ? nil : $0 }
+            ?? node.frontmatter["id"].flatMap { $0.isEmpty ? nil : $0 }
+        if let id = resolvedID {
+            lines.append("id: \(id)")
+        }
+        let resolvedParent = node.parentProjectID.flatMap { $0.isEmpty ? nil : $0 }
+            ?? node.frontmatter["parent_id"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? ""
+        lines.append("parent_id: \(resolvedParent.isEmpty ? "\"\"" : TaskFrontmatterCodec.yamlQuote(resolvedParent))")
         lines.append("title: \(TaskFrontmatterCodec.yamlQuote(node.title))")
         lines.append("status: \(node.status)")
         lines.append("order: \(node.orderKey)")
@@ -47,7 +97,7 @@ public enum ProjectNodeCodec {
             let cols = node.customColumns.map(TaskFrontmatterCodec.yamlQuote).joined(separator: ", ")
             lines.append("custom_columns: [\(cols)]")
         }
-        let reserved: Set<String> = ["id", "title", "status", "order", "icon", "custom_columns"]
+        let reserved: Set<String> = ["id", "parent_id", "title", "status", "order", "icon", "custom_columns"]
         for k in node.frontmatter.keys.sorted() where !reserved.contains(k) {
             if let v = node.frontmatter[k] { lines.append("\(k): \(TaskFrontmatterCodec.yamlQuote(v))") }
         }
@@ -57,22 +107,30 @@ public enum ProjectNodeCodec {
         return Data(combined.utf8)
     }
 
-    private static func split(_ text: String) -> (fm: String, raw: String, body: String) {
-        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
-        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" else {
-            return ("", "", text)
+    /// Losslessly injects a missing 6-char `id` into `focal_project.md` while keeping body bytes untouched.
+    public static func healMissingIDIfNeeded(
+        data: Data,
+        projectPath: String,
+        metaMtime: Double = 0,
+        mountID: String? = nil,
+        generator: CrockfordBase32Generator = CrockfordBase32Generator()
+    ) throws -> (data: Data, node: ProjectNode, didHeal: Bool) {
+        let current = try parse(data: data, projectPath: projectPath, metaMtime: metaMtime, mountID: mountID)
+        if let existing = current.projectID, !existing.isEmpty {
+            return (data, current, false)
         }
-        for idx in 1..<lines.count {
-            if lines[idx].trimmingCharacters(in: .whitespaces) == "---" {
-                let fm = lines[1..<idx].map(String.init).joined(separator: "\n")
-                let raw = lines[0...idx].map(String.init).joined(separator: "\n")
-                let bodyStart = idx + 1
-                var bodyLines = lines[bodyStart...].map(String.init)
-                if bodyLines.first?.isEmpty == true { bodyLines.removeFirst() }
-                return (fm, raw, bodyLines.joined(separator: "\n"))
-            }
-        }
-        return ("", "", text)
+        let newID = generator.generate().rawValue
+        let patched = try TaskFrontmatterYAML.patchMetadataLines(
+            data: data,
+            requireID: true,
+            newID: newID,
+            ensureParentIDKey: false,
+            defaultParentID: nil,
+            promoteToTask: false,
+            fallbackTitle: current.title
+        )
+        let healedNode = try parse(data: patched.data, projectPath: projectPath, metaMtime: metaMtime, mountID: mountID)
+        return (patched.data, healedNode, patched.didChange)
     }
 
     private static func parseList(_ raw: String?) -> [String] {

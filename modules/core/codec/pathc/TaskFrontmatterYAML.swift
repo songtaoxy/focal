@@ -1,6 +1,6 @@
 import Foundation
 
-/// Byte-accurate YAML Frontmatter splitting, map parsing, and canonical serialization helpers.
+/// Byte-accurate YAML Frontmatter splitting, map parsing, rendering, and lossless metadata patching.
 enum TaskFrontmatterYAML {
     struct FrontmatterSplit {
         let frontmatterBody: String
@@ -85,9 +85,13 @@ enum TaskFrontmatterYAML {
     }
 
     static func renderFrontmatter(_ doc: TaskFileDocument, eol: String) -> String {
+        let kindLine = doc.recordKind == .clip ? "clip: Y" : "task: Y"
+        let parentProject = doc.parentProjectID.flatMap { $0.isEmpty ? nil : $0 } ?? ""
         var lines: [String] = [
             "---",
+            kindLine,
             "id: \(doc.anchorID.rawValue)",
+            "parent_id: \(parentProject.isEmpty ? "\"\"" : yamlQuote(parentProject))",
             "title: \(yamlQuote(doc.title))",
             "status: \(doc.status.rawValue)",
         ]
@@ -154,5 +158,10 @@ enum TaskFrontmatterYAML {
     static func parseBool(_ value: String?) -> Bool {
         guard let value = value?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
         return value == "true" || value == "yes" || value == "1"
+    }
+
+    static func isFlagY(_ value: String?) -> Bool {
+        guard let cleaned = value?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return cleaned == "y"
     }
 }

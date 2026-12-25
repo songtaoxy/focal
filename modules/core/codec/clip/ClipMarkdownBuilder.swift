@@ -1,7 +1,6 @@
 import Foundation
 
-/// Pure Swift 6 Markdown document, Frontmatter, timestamp, and slug builder
-/// 100% compatible with `desktop-clip-md` and `web-clip-md` (zero JavaScriptCore dependency).
+/// Pure Swift 6 Markdown document, timestamp, and slug builder for Focal clip files.
 public enum ClipMarkdownBuilder: Sendable {
     public struct TimestampParts: Equatable, Sendable {
         public let year: String
@@ -127,39 +126,6 @@ public enum ClipMarkdownBuilder: Sendable {
         }
     }
 
-    /// Escapes a double-quoted YAML scalar identically to `web-clip-md`.
-    public static func escapeYAMLString(_ value: String) -> String {
-        var escaped = "\""
-        escaped.reserveCapacity(value.count + 4)
-        for ch in value {
-            switch ch {
-            case "\\": escaped.append("\\\\")
-            case "\"": escaped.append("\\\"")
-            case "\r": escaped.append("\\r")
-            case "\n": escaped.append("\\n")
-            case "\t": escaped.append("\\t")
-            default: escaped.append(ch)
-            }
-        }
-        escaped.append("\"")
-        return escaped
-    }
-
-    /// Parses comma-separated (ASCII `,` or Chinese `，`) tags, stripping leading `#` and deduplicating.
-    public static func parseTags(_ input: String) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for piece in input.split(whereSeparator: { $0 == "," || $0 == "，" }) {
-            var cleaned = piece.trimmingCharacters(in: .whitespacesAndNewlines)
-            while cleaned.hasPrefix("#") { cleaned.removeFirst() }
-            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !cleaned.isEmpty && seen.insert(cleaned).inserted {
-                result.append(cleaned)
-            }
-        }
-        return result
-    }
-
     /// Derives a concise title (`<= 60` chars) from explicit title, excerpt first line, or source title.
     public static func deriveTitle(title: String, excerpt: String, sourceTitle: String) -> String {
         let explicit = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -176,10 +142,12 @@ public enum ClipMarkdownBuilder: Sendable {
         return fallback.isEmpty ? "iOS Clip" : fallback
     }
 
-    /// Builds the full 11-field Frontmatter + Markdown body matching `desktop-clip-md`.
+    /// Builds the full Frontmatter (`clip: Y`, 6-char `id`, `parent_id: ""`, and clip fields) + Markdown body.
     public static func buildDocument(
         _ payload: ClipMarkdownPayload,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        recordID: AnchorID? = nil,
+        parentID: String = ""
     ) -> String {
         let parts = formatTimestampParts(payload.createdAt, timeZone: timeZone)
         let trimmedContent = payload.content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -194,25 +162,24 @@ public enum ClipMarkdownBuilder: Sendable {
         )
         let resolvedSite = payload.site.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalSite = resolvedSite.isEmpty ? "ios" : resolvedSite
-        let tags = parseTags(payload.tags)
-        let tagsYAML = tags.isEmpty ? "[]" : "[\(tags.map(escapeYAMLString).joined(separator: ", "))]"
         let sourceApp = payload.sourceApp.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedID = recordID ?? CrockfordBase32Generator().generate()
 
-        let frontmatter = [
-            "---",
-            "title: \(escapeYAMLString(resolvedTitle))",
-            "created_at: \(escapeYAMLString(parts.isoLocal))",
-            "source_url: \(escapeYAMLString(safeUrl))",
-            "source_title: \(escapeYAMLString(safeSourceTitle.isEmpty ? resolvedTitle : safeSourceTitle))",
-            "site: \(escapeYAMLString(finalSite))",
-            "selection_type: \(escapeYAMLString(payload.selectionType.rawValue))",
-            "has_thought: \(trimmedThought.isEmpty ? "false" : "true")",
-            "tags: \(tagsYAML)",
-            "source_type: \(escapeYAMLString(payload.sourceType.isEmpty ? "ios" : payload.sourceType))",
-            "source_app: \(escapeYAMLString(sourceApp.isEmpty ? finalSite : sourceApp))",
-            "source_bundle_id: \(escapeYAMLString(payload.sourceBundleId.trimmingCharacters(in: .whitespacesAndNewlines)))",
-            "---",
-        ].joined(separator: "\n")
+        let frontmatter = renderFrontmatter(
+            recordID: resolvedID,
+            parentID: parentID,
+            resolvedTitle: resolvedTitle,
+            parts: parts,
+            safeUrl: safeUrl,
+            safeSourceTitle: safeSourceTitle,
+            finalSite: finalSite,
+            selectionType: payload.selectionType,
+            hasThought: !trimmedThought.isEmpty,
+            tagsInput: payload.tags,
+            sourceType: payload.sourceType,
+            sourceApp: sourceApp,
+            sourceBundleId: payload.sourceBundleId
+        )
 
         var sections: [String] = [frontmatter]
         let excerptBlock = payload.quoteExcerpt ? asBlockquote(trimmedContent) : trimmedContent
