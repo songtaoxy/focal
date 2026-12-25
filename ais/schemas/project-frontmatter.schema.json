@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://focal.local/schemas/project-frontmatter.schema.json",
+  "title": "Focal Project Frontmatter Specification (YAML v2)",
+  "description": "Schema contract for focal_project.md YAML Frontmatter sharing the canonical lowercase snake_case dictionary with task: Y. Unknown top-level keys pass through losslessly.",
+  "x-focal-schema-version": 2,
+  "x-focal-header-budget-bytes": 1024,
+  "x-focal-header-priority-keys": [
+    "id",
+    "parent_id",
+    "code",
+    "title",
+    "status"
+  ],
+  "x-focal-rollup": {
+    "activeLeafRule": "all active descendant leaf tasks where status != 'canceled'",
+    "weightedProgressFormula": "sum(w_i) == 0 ? 0 : round(sum(w_i * p_i) / sum(w_i))",
+    "budgetComparisonRule": "compare budget_est against sum(leaf.est) and sum(leaf.act) to detect overrun"
+  },
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "title"
+  ],
+  "properties": {
+    "schema_v": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 2,
+      "description": "L2 头规范版本；缺省视为 1。"
+    },
+    "id": {
+      "$ref": "#/$defs/crockfordId6",
+      "description": "L0 唯一不可变项目 ID（6 位小写 Crockford Base32）。"
+    },
+    "parent_id": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": ""
+        },
+        {
+          "type": "string",
+          "const": "root"
+        },
+        {
+          "$ref": "#/$defs/crockfordId6"
+        }
+      ],
+      "description": "L1 父项目 ID；留空继承最近物理祖先项目目录；\"root\" 强制置顶。"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,32}$",
+      "description": "L1 项目编码（如 FCL），可作为下属新建任务 code 自动前缀。"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "L0 项目显示名称（单行，≤120 字）。"
+    },
+    "icon": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L1 项目图标名（SF Symbol 或 emoji）。"
+    },
+    "order": {
+      "type": "string",
+      "default": "1000",
+      "description": "L0 同级项目稳定排序键（LexoRank 或数字串）。"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "planning",
+        "active",
+        "on_hold",
+        "completed",
+        "archived"
+      ],
+      "default": "active",
+      "description": "L1 项目生命周期状态（与任务五态区分）。"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "default": "project",
+      "description": "L1 项目类型（如 project、program、area）。"
+    },
+    "subtype": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L1 项目二级细类（如 product、ops、research）。"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "p0",
+        "p1",
+        "p2",
+        "p3"
+      ],
+      "description": "L1 项目优先级。"
+    },
+    "tags": {
+      "$ref": "#/$defs/stringList",
+      "description": "L1 项目横切标签列表。"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L1 项目经理 / 主责人（DRI）。"
+    },
+    "members": {
+      "$ref": "#/$defs/stringList",
+      "description": "L1 项目组成员列表。"
+    },
+    "sponsor": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L2 项目发起人 / 决策人。"
+    },
+    "start": {
+      "$ref": "#/$defs/dateOrMinuteDateTime",
+      "description": "L1 计划开始时间。"
+    },
+    "due": {
+      "$ref": "#/$defs/dateOrMinuteDateTime",
+      "description": "L1 计划截止时间；同时存在 start 时需 due >= start。"
+    },
+    "done": {
+      "$ref": "#/$defs/dateOrIsoDateTime",
+      "description": "L1 实际完成时间。"
+    },
+    "budget_est": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "L1 预算总工时（整数分钟，>=0），用于对比叶子 SUM(est)/SUM(act)。"
+    },
+    "weight": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 1,
+      "description": "L1 在父项目中的相对权重（>0，默认 1）。"
+    },
+    "progress": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "L1 完成百分比 0..100；progress_mode 为 auto 时由活跃叶子任务加权聚合。"
+    },
+    "progress_mode": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "manual"
+      ],
+      "default": "auto",
+      "description": "L2 进度计算模式，默认 auto。"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 140,
+      "description": "L1 项目目标与交付物一句话摘要（≤140 字）。"
+    },
+    "remark": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "L1 项目简短备注（≤120 字）。"
+    },
+    "risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "description": "L2 项目级风险等级。"
+    },
+    "sections": {
+      "$ref": "#/$defs/stringList",
+      "description": "L1 项目默认看板泳道/分区列表。"
+    },
+    "custom_columns": {
+      "$ref": "#/$defs/stringList",
+      "description": "L2 项目自定义列白名单，驱动 SmartGrid 动态列。"
+    },
+    "task_code_prefix": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,24}$",
+      "description": "L2 新建任务 code 前缀（缺省时回退使用项目 code）。"
+    },
+    "private": {
+      "type": "boolean",
+      "default": false,
+      "description": "L1 隐私熔断标记；true 时禁止 AI/云端外发。"
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time",
+      "description": "L1 创建审计时间（ISO-8601）。"
+    },
+    "updated": {
+      "type": "string",
+      "format": "date-time",
+      "description": "L1 最近结构化变更时间（ISO-8601）。"
+    },
+    "custom": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "L2 项目自定义扩展键值表。"
+    }
+  },
+  "$defs": {
+    "crockfordId6": {
+      "type": "string",
+      "pattern": "^[0-9a-hjkmnp-tv-z]{6}$"
+    },
+    "dateOrMinuteDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$"
+    },
+    "dateOrIsoDateTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?)?$"
+    },
+    "stringList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}
