@@ -1,71 +1,32 @@
 import Foundation
 import SQLite3
 
-/// Incremental SQLite indexer for Path C single-task `.md` repositories and `_project.md` hierarchies.
+/// Incremental SQLite indexer for Path C single-task `.md` repositories and V3 multi-mount vaults.
 final class PathCStoreIndexer {
-    private let connection: SQLiteConnection
-    private let stmtCache: PreparedStmtCache
-    private let encoder: JSONEncoder = {
+    let connection: SQLiteConnection
+    let stmtCache: PreparedStmtCache
+    let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
         return e
     }()
 
-    private struct ExistingTaskRow {
+    struct ExistingTaskRow {
         let filePath: String
         let projectPath: String
         let treePath: String
         let fileMtime: Double
         let contentHash: String
         let isLeaf: Int64
+        let projectID: String?
+        let parentProjectID: String?
+        let mountID: String?
+        let recordKind: String
     }
 
-    private static let sqlUpsertProject = """
-        INSERT INTO projects (
-            project_path, area, slug, title, frontmatter_json, raw_frontmatter,
-            line_ending, file_mtime, content_hash, line_count,
-            parent_path, depth, order_key, has_meta_file, meta_mtime, status, icon
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(project_path) DO UPDATE SET
-            area = excluded.area,
-            slug = excluded.slug,
-            title = excluded.title,
-            frontmatter_json = excluded.frontmatter_json,
-            raw_frontmatter = excluded.raw_frontmatter,
-            line_ending = excluded.line_ending,
-            file_mtime = excluded.file_mtime,
-            content_hash = excluded.content_hash,
-            line_count = excluded.line_count,
-            parent_path = excluded.parent_path,
-            depth = excluded.depth,
-            order_key = excluded.order_key,
-            has_meta_file = excluded.has_meta_file,
-            meta_mtime = excluded.meta_mtime,
-            status = excluded.status,
-            icon = excluded.icon;
-        """
-
-    private static let sqlUpsertTask = """
-        INSERT OR REPLACE INTO tasks (
-            anchor_id, project_path, section, line_number, indent_level, parent_anchor_id,
-            is_leaf, leaf_done, leaf_est, leaf_act, status, title, notes_json, priority, priority_rank, tags_text,
-            is_private, due, scheduled, done, remind, est_minutes, act_minutes,
-            recurrence, custom_cols_json, raw_line,
-            file_path, root_anchor_id, tree_depth, tree_path, order_key,
-            body_markdown, archived_from, is_archived, file_mtime, content_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-        """
-
-    private static let sqlInsertMeta = """
-        INSERT OR REPLACE INTO task_meta (anchor_id, project_path, meta_kind, meta_key, meta_value)
-        VALUES (?, ?, ?, ?, ?);
-        """
-    private static let sqlInsertFTS = """
-        INSERT INTO task_fts (anchor_id, project_path, title_indexed, notes_indexed, tags_indexed)
-        VALUES (?, ?, ?, ?, ?);
-        """
     private static let sqlSelectExistingTasks = """
-        SELECT anchor_id, file_path, project_path, tree_path, file_mtime, content_hash, is_leaf
+        SELECT anchor_id, file_path, project_path, tree_path, file_mtime, content_hash, is_leaf,
+               project_id, parent_project_id, mount_id, record_kind
         FROM tasks WHERE file_path != '';
         """
     private static let sqlSelectExistingProjects = """
@@ -88,10 +49,33 @@ final class PathCStoreIndexer {
     }
 
     func syncRepository(_ scan: PathCRepositoryScan) throws -> Int {
-        let normalized = PathCTreeNormalizer.normalize(documents: scan.taskFiles)
-        var projectsByPath = Dictionary(uniqueKeysWithValues: scan.projects.map { ($0.projectPath, $0) })
+        try syncRecords(
+            projects: scan.projects,
+            documents: scan.taskFiles,
+            mtimesByPath: scan.mtimesByPath,
+            hashesByPath: scan.hashesByPath,
+            beforeCommit: nil
+        )
+    }
+
+    func syncRecords(
+        projects: [ProjectNode],
+        documents: [TaskFileDocument],
+        mtimesByPath: [String: Double],
+        hashesByPath: [String: String],
+        beforeCommit: (() throws -> Void)?
+    ) throws -> Int {
+        let normalized = PathCTreeNormalizer.normalize(documents: documents)
+        var projectsByPath = Dictionary(projects.map { ($0.projectPath, $0) }, uniquingKeysWith: { _, latest in latest })
         for node in normalized.nodes where projectsByPath[node.projectPath] == nil {
-            projectsByPath[node.projectPath] = ProjectNode(projectPath: node.projectPath)
+            let meta = normalized.recordMetaByID[node.anchorID] ?? .defaultTask
+            projectsByPath[node.projectPath] = ProjectNode(
+                projectPath: node.projectPath,
+                projectID: meta.projectID,
+                parentProjectID: meta.parentProjectID,
+                mountID: meta.mountID,
+                recordKind: .task
+            )
         }
         let sortedProjects = projectsByPath.values.sorted { $0.projectPath < $1.projectPath }
 
@@ -102,11 +86,12 @@ final class PathCStoreIndexer {
         let staleAnchors = existingTasks.keys.filter { !presentAnchors.contains($0) }
         let staleProjects = existingProjects.filter { !presentProjects.contains($0) }
 
-        var changedNodes: [TaskNode] = []
+        var changedNodes: [(node: TaskNode, meta: PathCRecordMetadata, mtime: Double, hash: String)] = []
         for node in normalized.nodes {
             guard let extras = node.fileExtras else { continue }
-            let mtime = scan.mtimesByPath[extras.filePath] ?? 0
-            let hash = scan.hashesByPath[extras.filePath] ?? ""
+            let meta = normalized.recordMetaByID[node.anchorID] ?? .defaultTask
+            let mtime = resolveMtime(filePath: extras.filePath, mountID: meta.mountID, map: mtimesByPath)
+            let hash = resolveHash(filePath: extras.filePath, mountID: meta.mountID, map: hashesByPath)
             let isLeaf: Int64 = normalized.leafIDs.contains(node.anchorID) ? 1 : 0
             if let prev = existingTasks[node.anchorID.rawValue],
                prev.filePath == extras.filePath,
@@ -114,40 +99,33 @@ final class PathCStoreIndexer {
                prev.treePath == extras.treePath,
                prev.fileMtime == mtime,
                prev.contentHash == hash,
-               prev.isLeaf == isLeaf {
+               prev.isLeaf == isLeaf,
+               prev.projectID == meta.projectID,
+               prev.parentProjectID == meta.parentProjectID,
+               prev.mountID == meta.mountID,
+               prev.recordKind == meta.recordKind.rawValue {
                 continue
             }
-            changedNodes.append(node)
+            changedNodes.append((node, meta, mtime, hash))
         }
 
-        if changedNodes.isEmpty && staleAnchors.isEmpty && staleProjects.isEmpty && sortedProjects.isEmpty {
+        if changedNodes.isEmpty && staleAnchors.isEmpty && staleProjects.isEmpty && sortedProjects.isEmpty && beforeCommit == nil {
             return 0
         }
 
         try connection.inTransaction("IMMEDIATE") {
+            try beforeCommit?()
             for proj in sortedProjects {
-                let ending = proj.lineEnding == .crlf ? "crlf" : "lf"
-                let mtime = proj.hasMetaFile ? proj.metaMtime : 0
-                let hash = scan.hashesByPath[proj.metaFilePath] ?? ""
-                try stmtCache.run(Self.sqlUpsertProject, bindings: [
-                    .text(proj.projectPath), .text(proj.area), .text(proj.slug), .text(proj.title),
-                    .text(encodeDictionary(proj.frontmatter)), .text(proj.rawFrontmatter),
-                    .text(ending), .double(mtime), .text(hash), .int(0),
-                    proj.parentPath.map { .text($0) } ?? .null,
-                    .int(Int64(proj.depth)), .text(proj.orderKey),
-                    .int(proj.hasMetaFile ? 1 : 0), .double(proj.metaMtime),
-                    .text(proj.status), proj.icon.map { .text($0) } ?? .null,
-                ])
+                let hash = resolveHash(filePath: proj.metaFilePath, mountID: proj.mountID, map: hashesByPath)
+                try upsertProject(proj, hash: hash)
             }
             for anchor in staleAnchors {
                 try deleteTaskRows(anchorID: anchor)
             }
-            for node in changedNodes {
-                try deleteTaskRows(anchorID: node.anchorID.rawValue)
-                let mtime = node.fileExtras.flatMap { scan.mtimesByPath[$0.filePath] } ?? 0
-                let hash = node.fileExtras.flatMap { scan.hashesByPath[$0.filePath] } ?? ""
-                try insertTask(node, leafIDs: normalized.leafIDs, mtime: mtime, hash: hash)
-                try insertMetaAndFTS(node)
+            for item in changedNodes {
+                try deleteTaskRows(anchorID: item.node.anchorID.rawValue)
+                try insertTask(item.node, meta: item.meta, leafIDs: normalized.leafIDs, mtime: item.mtime, hash: item.hash)
+                try insertMetaAndFTS(item.node)
             }
             for projPath in staleProjects {
                 try stmtCache.run("DELETE FROM projects WHERE project_path = ?;", bindings: [.text(projPath)])
@@ -156,7 +134,7 @@ final class PathCStoreIndexer {
         return changedNodes.count + staleAnchors.count
     }
 
-    private func loadExistingTasks() throws -> [String: ExistingTaskRow] {
+    func loadExistingTasks() throws -> [String: ExistingTaskRow] {
         try stmtCache.withStatement(Self.sqlSelectExistingTasks) { stmt, _ in
             var map: [String: ExistingTaskRow] = [:]
             while sqlite3_step(stmt) == SQLITE_ROW {
@@ -167,7 +145,11 @@ final class PathCStoreIndexer {
                     treePath: SQLiteConnection.columnString(stmt, at: 3),
                     fileMtime: sqlite3_column_double(stmt, 4),
                     contentHash: SQLiteConnection.columnString(stmt, at: 5),
-                    isLeaf: sqlite3_column_int64(stmt, 6)
+                    isLeaf: sqlite3_column_int64(stmt, 6),
+                    projectID: SQLiteConnection.columnOptionalString(stmt, at: 7),
+                    parentProjectID: SQLiteConnection.columnOptionalString(stmt, at: 8),
+                    mountID: SQLiteConnection.columnOptionalString(stmt, at: 9),
+                    recordKind: SQLiteConnection.columnString(stmt, at: 10)
                 )
             }
             return map
@@ -177,78 +159,18 @@ final class PathCStoreIndexer {
     private func loadExistingProjects() throws -> [String] {
         try stmtCache.withStatement(Self.sqlSelectExistingProjects) { stmt, _ in
             var list: [String] = []
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                list.append(SQLiteConnection.columnString(stmt, at: 0))
-            }
+            while sqlite3_step(stmt) == SQLITE_ROW { list.append(SQLiteConnection.columnString(stmt, at: 0)) }
             return list
         }
     }
 
-    private func deleteTaskRows(anchorID: String) throws {
-        try stmtCache.run("DELETE FROM task_fts WHERE anchor_id = ?;", bindings: [.text(anchorID)])
-        try stmtCache.run("DELETE FROM task_meta WHERE anchor_id = ?;", bindings: [.text(anchorID)])
-        try stmtCache.run("DELETE FROM tasks WHERE anchor_id = ?;", bindings: [.text(anchorID)])
+    private func resolveMtime(filePath: String, mountID: String?, map: [String: Double]) -> Double {
+        if let mountID, !mountID.isEmpty, let hit = map["\(mountID)::\(filePath)"] { return hit }
+        return map[filePath] ?? 0
     }
 
-    private func insertTask(_ task: TaskNode, leafIDs: Set<AnchorID>, mtime: Double, hash: String) throws {
-        let extras = task.fileExtras
-        let isLeaf: Int64 = leafIDs.contains(task.anchorID) ? 1 : 0
-        let leafDone: Int64 = (isLeaf == 1 && task.status == .done) ? 1 : 0
-        let leafEst: Int64 = isLeaf == 1 ? Int64(task.meta.estimatedMinutes ?? 0) : 0
-        let leafAct: Int64 = isLeaf == 1 ? Int64(task.meta.actualMinutes ?? 0) : 0
-        let bindings: [SQLiteBindValue] = [
-            .text(task.anchorID.rawValue), .text(task.projectPath), .text(task.section),
-            .int(Int64(task.lineNumber)), .int(Int64(task.indentLevel)),
-            task.parentAnchorID.map { .text($0.rawValue) } ?? .null,
-            .int(isLeaf), .int(leafDone), .int(leafEst), .int(leafAct),
-            .text(task.status.rawValue), .text(task.title), .text(encodeStringArray(task.notes)),
-            task.meta.priority.map { .text($0.rawValue) } ?? .null,
-            .int(Int64(task.meta.priority?.rank ?? 99)),
-            .text(task.meta.tags.joined(separator: " ")),
-            .int(task.meta.isPrivate ? 1 : 0),
-            task.meta.due.map { .text($0) } ?? .null,
-            task.meta.scheduled.map { .text($0) } ?? .null,
-            task.meta.done.map { .text($0) } ?? .null,
-            task.meta.remind.map { .text($0) } ?? .null,
-            task.meta.estimatedMinutes.map { .int(Int64($0)) } ?? .null,
-            task.meta.actualMinutes.map { .int(Int64($0)) } ?? .null,
-            task.meta.recurrence.map { .text($0) } ?? .null,
-            .text(encodeDictionary(task.meta.customColumns)), .text(task.rawLine),
-            .text(extras?.filePath ?? ""),
-            extras?.rootAnchorID.map { .text($0.rawValue) } ?? .null,
-            .int(Int64(extras?.treeDepth ?? task.indentLevel)),
-            .text(extras?.treePath ?? ""), .text(extras?.orderKey ?? "1000"),
-            .text(extras?.bodyMarkdown ?? ""),
-            extras?.archivedFrom.map { .text($0) } ?? .null,
-            .int((extras?.isArchived ?? false) ? 1 : 0),
-            .double(mtime), .text(hash),
-        ]
-        try stmtCache.run(Self.sqlUpsertTask, bindings: bindings)
-    }
-
-    private func insertMetaAndFTS(_ task: TaskNode) throws {
-        let anchor = task.anchorID.rawValue
-        for tag in task.meta.tags {
-            try stmtCache.run(Self.sqlInsertMeta, bindings: [.text(anchor), .text(task.projectPath), .text("tag"), .text("tag"), .text(tag)])
-        }
-        for (key, value) in task.meta.customColumns {
-            try stmtCache.run(Self.sqlInsertMeta, bindings: [.text(anchor), .text(task.projectPath), .text("col"), .text(key), .text(value)])
-        }
-        try stmtCache.run(Self.sqlInsertFTS, bindings: [
-            .text(anchor), .text(task.projectPath),
-            .text(FTS5TokenizerBridge.tokenizeForIndex(task.title)),
-            .text(FTS5TokenizerBridge.tokenizeForIndex(task.notes.joined(separator: " "))),
-            .text(FTS5TokenizerBridge.tokenizeForIndex(task.meta.tags.joined(separator: " "))),
-        ])
-    }
-
-    private func encodeDictionary(_ dict: [String: String]) -> String {
-        guard !dict.isEmpty, let data = try? encoder.encode(dict) else { return "" }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private func encodeStringArray(_ items: [String]) -> String {
-        guard !items.isEmpty, let data = try? encoder.encode(items) else { return "" }
-        return String(decoding: data, as: UTF8.self)
+    private func resolveHash(filePath: String, mountID: String?, map: [String: String]) -> String {
+        if let mountID, !mountID.isEmpty, let hit = map["\(mountID)::\(filePath)"] { return hit }
+        return map[filePath] ?? ""
     }
 }

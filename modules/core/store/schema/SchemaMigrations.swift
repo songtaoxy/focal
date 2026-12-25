@@ -2,7 +2,7 @@ import Foundation
 
 /// Versioned schema DDL and idempotent migration runner for the derived SQLite index.
 enum SchemaMigrations {
-    static let currentVersion: Int64 = 2
+    static let currentVersion: Int64 = 3
 
     static func migrateIfNeeded(connection: SQLiteConnection) throws {
         let existingVersion = try connection.querySingleInt64("PRAGMA user_version;")
@@ -17,6 +17,9 @@ enum SchemaMigrations {
             if existingVersion < 2 {
                 try applyV2PathC(connection: connection)
             }
+            if existingVersion < 3 {
+                try applyV3Vault(connection: connection)
+            }
             try connection.execute("PRAGMA user_version = \(currentVersion);")
             try connection.execute(
                 """
@@ -25,6 +28,71 @@ enum SchemaMigrations {
                 """
             )
         }
+    }
+
+    private static func applyV3Vault(connection: SQLiteConnection) throws {
+        try connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS vault_mounts (
+                mount_id TEXT PRIMARY KEY NOT NULL,
+                vault_id TEXT NOT NULL DEFAULT '',
+                name TEXT NOT NULL DEFAULT '',
+                root_path TEXT NOT NULL,
+                is_primary INTEGER NOT NULL DEFAULT 0,
+                is_read_only INTEGER NOT NULL DEFAULT 0,
+                is_icloud_backed INTEGER NOT NULL DEFAULT 0,
+                bookmark_key TEXT,
+                updated_at REAL NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS ignored_files_cache (
+                absolute_path TEXT PRIMARY KEY NOT NULL,
+                mount_id TEXT NOT NULL DEFAULT '',
+                file_mtime REAL NOT NULL DEFAULT 0,
+                file_size INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL DEFAULT 0
+            );
+            """
+        )
+
+        let projectCols = [
+            "ALTER TABLE projects ADD COLUMN project_id TEXT;",
+            "ALTER TABLE projects ADD COLUMN parent_project_id TEXT;",
+            "ALTER TABLE projects ADD COLUMN mount_id TEXT;",
+            "ALTER TABLE projects ADD COLUMN record_kind TEXT NOT NULL DEFAULT 'task';",
+        ]
+        for sql in projectCols { try? connection.execute(sql) }
+
+        let taskCols = [
+            "ALTER TABLE tasks ADD COLUMN project_id TEXT;",
+            "ALTER TABLE tasks ADD COLUMN parent_project_id TEXT;",
+            "ALTER TABLE tasks ADD COLUMN mount_id TEXT;",
+            "ALTER TABLE tasks ADD COLUMN record_kind TEXT NOT NULL DEFAULT 'task';",
+        ]
+        for sql in taskCols { try? connection.execute(sql) }
+
+        try connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_vault_mounts_vault
+                ON vault_mounts (vault_id, is_primary);
+            CREATE INDEX IF NOT EXISTS idx_ignored_files_mount
+                ON ignored_files_cache (mount_id);
+            CREATE INDEX IF NOT EXISTS idx_projects_project_id
+                ON projects (project_id);
+            CREATE INDEX IF NOT EXISTS idx_projects_parent_project_id
+                ON projects (parent_project_id, order_key);
+            CREATE INDEX IF NOT EXISTS idx_projects_mount_kind
+                ON projects (mount_id, record_kind);
+            CREATE INDEX IF NOT EXISTS idx_tasks_record_kind_status
+                ON tasks (record_kind, status, is_leaf, leaf_done, is_private);
+            CREATE INDEX IF NOT EXISTS idx_tasks_mount_kind
+                ON tasks (mount_id, record_kind, is_archived);
+            CREATE INDEX IF NOT EXISTS idx_tasks_project_id
+                ON tasks (project_id, record_kind, order_key);
+            CREATE INDEX IF NOT EXISTS idx_tasks_parent_project_id
+                ON tasks (parent_project_id, order_key);
+            """
+        )
     }
 
     private static func applyV2PathC(connection: SQLiteConnection) throws {

@@ -20,6 +20,9 @@ public struct NegativeMtimeCache: Sendable, Equatable {
 
     public var count: Int { entries.count }
 
+    /// Snapshot of cached non-record entries for persistence into SQLite `ignored_files_cache`.
+    public var allEntries: [String: Entry] { entries }
+
     public func shouldSkip(absolutePath: String, mtime: Double, size: Int64) -> Bool {
         guard let existing = entries[absolutePath] else { return false }
         return abs(existing.mtime - mtime) < 1e-6 && existing.size == size

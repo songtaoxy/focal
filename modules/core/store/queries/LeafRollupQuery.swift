@@ -99,7 +99,7 @@ final class LeafRollupQuery {
     }
 
     func buildFilterClause(_ filter: TaskFilter) -> SQLFilterClause {
-        var conditions: [String] = []
+        var conditions: [String] = ["t.record_kind = 'task'"]
         var bindings: [SQLiteBindValue] = []
 
         if !filter.includePrivate {

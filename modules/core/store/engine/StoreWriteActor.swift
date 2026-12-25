@@ -4,11 +4,15 @@ import SQLite3
 /// Single-writer actor owning the read-write SQLite WAL connection and statement cache.
 actor StoreWriteActor {
     private let connection: SQLiteConnection
-    private let stmtCache: PreparedStmtCache
+    let stmtCache: PreparedStmtCache
     private let indexer: IncrementalIndexer
-    private let pathCIndexer: PathCStoreIndexer
+    let pathCIndexer: PathCStoreIndexer
     private let aggregator: SmartGridAggregator
     private(set) var writeGeneration: UInt64 = 0
+
+    func bumpWriteGeneration() {
+        writeGeneration &+= 1
+    }
 
     init(path: String, pragmas: SQLitePragmaConfig = .standard) throws {
         let conn = try SQLiteConnection(path: path, readOnly: false, pragmas: pragmas)
@@ -106,7 +110,7 @@ actor StoreWriteActor {
 /// Dedicated read-only actor backed by an independent WAL snapshot handle.
 actor StoreReadActor {
     private let connection: SQLiteConnection
-    private let stmtCache: PreparedStmtCache
+    let stmtCache: PreparedStmtCache
     private let aggregator: SmartGridAggregator
 
     init(path: String, pragmas: SQLitePragmaConfig = .standard) throws {
@@ -163,8 +167,8 @@ actor StoreReadActor {
 
 /// Production `TaskStorePort` implementation: single-writer WAL actor + read-only snapshot handle.
 public final class FocalTaskStore: TaskStorePort, Sendable {
-    private let writer: StoreWriteActor
-    private let reader: StoreReadActor?
+    let writer: StoreWriteActor
+    let reader: StoreReadActor?
     public let databasePath: String
 
     public init(path: String = ":memory:", pragmas: SQLitePragmaConfig = .standard) throws {
