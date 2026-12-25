@@ -15,6 +15,22 @@ public final class FocalDonutHostAdapter: DonutHostAdapter {
     }
 
     public func captureContext(for trigger: DonutTrigger) async throws -> DonutContextEnvelope {
+        if coordinator?.isClipVaultSelected == true,
+           let item = coordinator?.selectedClipVaultItem {
+            return DonutContextEnvelope(
+                hostID: .focal,
+                privacy: .standard,
+                preferredSlot: trigger == .commandOrb ? .fast : .balanced,
+                selectionText: Self.formatClipContext(item),
+                metadata: [
+                    "mode": "clip_analysis",
+                    "contextTitle": "摘录：\(item.title)",
+                    "relativePath": item.relativePath,
+                    "trigger": trigger.rawValue,
+                ]
+            )
+        }
+
         if let selectedAnchor = coordinator?.editingTaskAnchor ?? coordinator?.highlightedTaskAnchor,
            let task = coordinator?.taskNode(for: selectedAnchor) {
             let isPrivate = Self.isPrivateTask(task)
@@ -29,6 +45,7 @@ public final class FocalDonutHostAdapter: DonutHostAdapter {
                     "anchorID": task.anchorID.rawValue,
                     "projectPath": task.projectPath,
                     "mode": "patch_task",
+                    "contextTitle": "任务：\(task.title)",
                     "trigger": trigger.rawValue,
                 ]
             )
@@ -45,6 +62,40 @@ public final class FocalDonutHostAdapter: DonutHostAdapter {
             selectionText: summary.isEmpty ? nil : summary,
             metadata: ["mode": "create_tasks", "trigger": trigger.rawValue]
         )
+    }
+
+    public static func formatClipContext(_ item: ClipVaultItem) -> String {
+        var sections: [String] = ["标题：\(item.title)"]
+        let sourceParts = [
+            item.sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+            item.site.trimmingCharacters(in: .whitespacesAndNewlines),
+            item.sourceApp.trimmingCharacters(in: .whitespacesAndNewlines),
+            item.sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines),
+        ].filter { !$0.isEmpty }
+        if !sourceParts.isEmpty {
+            sections.append("来源：\(sourceParts.joined(separator: " | "))")
+        }
+        let cleanTags = item.tags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !cleanTags.isEmpty {
+            sections.append("标签：\(cleanTags.joined(separator: ", "))")
+        }
+        let excerpt = item.excerptMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawBody = item.rawBodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bodyText = excerpt.isEmpty ? rawBody : excerpt
+        if !bodyText.isEmpty {
+            sections.append("原文：\n\(bodyText)")
+        }
+        let context = item.contextMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !context.isEmpty {
+            sections.append("背景：\n\(context)")
+        }
+        let thought = item.thoughtMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !thought.isEmpty {
+            sections.append("感想：\n\(thought)")
+        }
+        return sections.joined(separator: "\n\n")
     }
 
     public func applyProposal(_ proposal: DonutWriteProposal) async throws -> DonutApplyReceipt {
