@@ -8,6 +8,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
     @ObservedObject var store: FocalDonutStore
     @StateObject private var controller: MacDonutAssistantController
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openSettings) private var openSettings
 
     init(coordinator: AppCoordinator, store: FocalDonutStore) {
         self.coordinator = coordinator
@@ -55,24 +56,46 @@ private struct MacDonutAssistantModifier: ViewModifier {
         VStack(spacing: 0) {
             DonutDrawer(
                 isPresented: $controller.isDrawerPresented,
-                selectedSlot: $controller.selectedSlot,
                 promptText: $controller.promptText,
+                providers: store.providers,
+                selectedModelRef: $controller.selectedModelRef,
+                thinkingEffort: $controller.selectedThinkingEffort,
+                messages: controller.messages,
+                contextBadge: controller.contextBadge,
                 hostID: .focal,
                 orbState: controller.orbState,
                 privacy: controller.privacy,
                 appearance: effectiveAppearance,
                 skills: store.skills,
                 originalSelection: controller.capturedSelection,
-                streamingPreview: controller.streamingPreview,
                 isStreaming: controller.isStreaming,
-                onSend: { prompt, slot, skill in
-                    controller.sendPrompt(prompt, slot: slot, skill: skill, fromOrb: false)
+                isRefreshingModels: store.isRefreshingModels,
+                onSend: { prompt, modelRef, skill in
+                    controller.sendPrompt(prompt, modelRef: modelRef, skill: skill, fromOrb: false)
+                },
+                onCancel: {
+                    controller.cancelStreaming()
+                },
+                onClearConversation: {
+                    controller.clearConversation()
                 },
                 onApplyProposal: { proposal in
                     controller.applyProposal(proposal)
                 },
-                onDiscardPreview: {
-                    controller.discardPreview()
+                onDiscardProposal: { message in
+                    controller.discardProposal(for: message)
+                },
+                onConvertToTask: { message in
+                    controller.convertMessageToTask(message)
+                },
+                onRefreshModels: {
+                    Task { await store.refreshAllModels() }
+                },
+                onOpenSettings: {
+                    openSettings()
+                },
+                onSelectModel: { modelRef, effort in
+                    controller.selectModel(modelRef, effort: effort)
                 }
             )
             if let notice = controller.errorMessage ?? controller.statusMessage {

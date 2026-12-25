@@ -111,7 +111,7 @@ public enum FocalDonutDefaults {
             preferredSlot: .reasoning,
             hostScopes: [.focal],
             tags: ["review", "focus"],
-            instructions: "基于提供的任务上下文提炼今日 3 个最核心的推进事项与阻塞排查建议，按 `- [ ] ` 待办或要点形式输出。"
+            instructions: "基于提供的任务或摘录上下文，用简洁自然的中文分析今日 3 个最核心的推进重点、潜在风险与排查建议；直接以自然语言要点输出，不要强制使用 `- [ ] ` 待办格式。"
         ),
     ]
 }
