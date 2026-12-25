@@ -5,6 +5,7 @@ import SwiftUI
 
 private enum FocalSettingsGroup: String, CaseIterable, Identifiable {
     case system = "系统"
+    case vault = "库与过滤"
     case capture = "捕获与剪藏"
     case intelligence = "AI 与模型"
     var id: String { rawValue }
@@ -12,6 +13,8 @@ private enum FocalSettingsGroup: String, CaseIterable, Identifiable {
 
 private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case vaultDirectories
+    case vaultFilter
     case desktopClip
     case aiModels
 
@@ -20,6 +23,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var group: FocalSettingsGroup {
         switch self {
         case .general: return .system
+        case .vaultDirectories, .vaultFilter: return .vault
         case .desktopClip: return .capture
         case .aiModels: return .intelligence
         }
@@ -28,6 +32,8 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "通用与启动"
+        case .vaultDirectories: return "库与目录"
+        case .vaultFilter: return "排除与正则"
         case .desktopClip: return "桌面剪藏"
         case .aiModels: return "AI 模型与助手"
         }
@@ -36,6 +42,8 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: return "gearshape.fill"
+        case .vaultDirectories: return "externaldrive.fill.badge.plus"
+        case .vaultFilter: return "line.3.horizontal.decrease.circle.fill"
         case .desktopClip: return "doc.on.clipboard.fill"
         case .aiModels: return "sparkles"
         }
@@ -44,6 +52,8 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .general: return .blue
+        case .vaultDirectories: return .teal
+        case .vaultFilter: return .orange
         case .desktopClip: return .indigo
         case .aiModels: return .purple
         }
@@ -53,6 +63,16 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general:
             return ["general", "launch", "login", "startup", "boot", "开机", "自启", "启动", "通用", "登录项"]
+        case .vaultDirectories:
+            return [
+                "vault", "space", "library", "folder", "mount", "directory", "bookmark", "reauthorize",
+                "primary", "alias", "finder", "icloud", "库", "目录", "挂载", "书签", "重授权", "主写入", "别名", "剪藏目录",
+            ]
+        case .vaultFilter:
+            return [
+                "filter", "ignore", "exclude", "regex", "pattern", "hidden", "inherit", "extend", "override",
+                "preview", "rescan", "过滤", "排除", "忽略", "正则", "隐藏", "继承", "追加", "覆盖", "试算", "重扫",
+            ]
         case .desktopClip:
             return [
                 "clip", "desktop", "markdown", "hotkey", "selection", "popover", "accessibility",
@@ -84,7 +104,7 @@ struct FocalMacSettingsView: View {
     @ObservedObject var donutStore: FocalDonutStore
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var selection: FocalSettingsCategory? = .desktopClip
+    @State private var selection: FocalSettingsCategory? = .vaultDirectories
     @State private var searchText: String = ""
 
     private var filteredCategories: [FocalSettingsCategory] {
@@ -157,9 +177,13 @@ struct FocalMacSettingsView: View {
 
     @ViewBuilder
     private var detailContent: some View {
-        switch selection ?? .desktopClip {
+        switch selection ?? .vaultDirectories {
         case .general:
             generalPane
+        case .vaultDirectories:
+            VaultDirectoriesSettingsPane(coordinator: coordinator)
+        case .vaultFilter:
+            VaultFilterSettingsPane(coordinator: coordinator)
         case .desktopClip:
             DesktopClipSettingsPane(coordinator: coordinator, desktopClip: desktopClip)
         case .aiModels:

@@ -16,6 +16,7 @@ struct iOSFocusListView: View {
 
     @State private var selectedPresetID: String = ViewSpec.defaultTodayFocus.id
     @State private var isImportingRepo = false
+    @State private var isNewProjectPresented = false
     @State private var isDonutSettingsPresented = false
 
     var body: some View {
@@ -75,25 +76,11 @@ struct iOSFocusListView: View {
                     }
                     .accessibilityLabel(coordinator.includePrivate ? "隐藏私密任务" : "显示私密任务")
 
-                    if coordinator.activeSpace != nil {
-                        Menu {
-                            Button {
-                                FocalHaptics.playSelectionTick()
-                                isImportingRepo = true
-                            } label: {
-                                Label("切换仓库目录", systemImage: "folder")
-                            }
-                            Button {
-                                FocalHaptics.playSelectionTick()
-                                Task { await coordinator.refreshWorkspaceOnForeground() }
-                            } label: {
-                                Label("刷新仓库索引", systemImage: "arrow.clockwise")
-                            }
-                        } label: {
-                            Image(systemName: "folder.badge.gearshape")
-                        }
-                        .accessibilityLabel("仓库管理")
-                    }
+                    iOSVaultToolbarMenu(
+                        coordinator: coordinator,
+                        onOpenFolder: { isImportingRepo = true },
+                        onCreateProject: { isNewProjectPresented = true }
+                    )
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -159,6 +146,9 @@ struct iOSFocusListView: View {
             }
             .sheet(isPresented: $coordinator.isCreateTaskPresented) {
                 iOSNewTaskSheet(coordinator: coordinator)
+            }
+            .sheet(isPresented: $isNewProjectPresented) {
+                iOSNewProjectSheet(coordinator: coordinator)
             }
             .sheet(isPresented: $isDonutSettingsPresented) {
                 NavigationStack {

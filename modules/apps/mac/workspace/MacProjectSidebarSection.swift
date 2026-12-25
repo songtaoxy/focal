@@ -14,11 +14,70 @@ struct MacProjectSidebarSection: View {
     @ObservedObject var coordinator: AppCoordinator
     let nodes: [ProjectHierarchyNode]
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openSettings) private var openSettings
     @State private var expandedPaths: Set<String> = []
     @State private var seenRootPaths: Set<String> = []
 
+    private var vaultSwitcherBar: some View {
+        Menu {
+            Section("切换 Vault") {
+                ForEach(coordinator.registeredVaults) { vault in
+                    Button {
+                        Task { await coordinator.switchVault(id: vault.id) }
+                    } label: {
+                        if vault.id == coordinator.activeVault?.id {
+                            Label(vault.name, systemImage: "checkmark")
+                        } else {
+                            Text(vault.name)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button {
+                coordinator.presentCreateProject(parentPath: nil)
+            } label: {
+                Label("新建项目（focal_project.md）…", systemImage: "folder.badge.plus")
+            }
+            Button {
+                openSettings()
+            } label: {
+                Label("库与目录设置…", systemImage: "gearshape")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "externaldrive.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(FocalColorPalette.accent.color)
+                Text(coordinator.activeVault?.name ?? "选择 Vault")
+                    .font(FocalTypography.caption)
+                    .fontWeight(.medium)
+                    .foregroundStyle(FocalColorPalette.primaryText.color)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9))
+                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.12 : 0.08))
+            )
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .padding(.bottom, 6)
+        .help("快速切换 Vault 或管理目录")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if !coordinator.registeredVaults.isEmpty {
+                vaultSwitcherBar
+            }
+
             HStack(spacing: 4) {
                 Text("项目层级")
                     .font(FocalTypography.caption)
@@ -33,7 +92,7 @@ struct MacProjectSidebarSection: View {
                         .foregroundStyle(FocalColorPalette.secondaryText.color)
                 }
                 .buttonStyle(.plain)
-                .help("新建顶级项目")
+                .help("新建顶级项目（focal_project.md）")
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 2)

@@ -3,7 +3,7 @@ import FocalCore
 import FocalDesign
 import SwiftUI
 
-/// Modal sheet creating a Path C project or nested subproject directory with `_project.md`.
+/// Modal sheet creating a Path C project or nested subproject directory with `focal_project.md`.
 struct NewProjectSheetView: View {
     @ObservedObject var coordinator: AppCoordinator
     @Environment(\.dismiss) private var dismiss
@@ -24,9 +24,9 @@ struct NewProjectSheetView: View {
         let cleanSlug = derived.isEmpty ? "<slug>" : derived
         if let parentPath {
             let prefix = parentPath.hasPrefix("areas/") || parentPath == "areas" ? parentPath : "areas/\(parentPath)"
-            return "\(prefix)/\(cleanSlug)/_project.md"
+            return "\(prefix)/\(cleanSlug)/\(ProjectNodeCodec.metaFileName)"
         }
-        return "areas/\(cleanSlug)/_project.md"
+        return "areas/\(cleanSlug)/\(ProjectNodeCodec.metaFileName)"
     }
 
     var body: some View {

@@ -8,7 +8,7 @@ extension SpaceSession {
     }
 
     static func isPathCProjectMeta(_ relativePath: String) -> Bool {
-        (relativePath as NSString).lastPathComponent == "_project.md"
+        ProjectNodeCodec.isProjectMetaFile((relativePath as NSString).lastPathComponent)
     }
 
     static func isPathCManagedMarkdown(_ relativePath: String) -> Bool {
@@ -62,10 +62,11 @@ extension SpaceSession {
         } else {
             targetPath = "areas/\(cleanParent)/\(finalSlug)"
         }
-        let metaRelPath = "\(targetPath)/_project.md"
+        let metaRelPath = "\(targetPath)/\(ProjectNodeCodec.metaFileName)"
         let validMetaPath = try AtomicFileWriter.validateRelativePath(metaRelPath)
         let metaURL = repoRootURL.appendingPathComponent(validMetaPath)
         let before = try await pathCUndo.readBytes(relativePath: validMetaPath)
+        let projectID = CrockfordBase32Generator().generate().rawValue
         let node = ProjectNode(
             projectPath: targetPath,
             slug: finalSlug,
@@ -73,7 +74,8 @@ extension SpaceSession {
             status: "active",
             orderKey: "a0",
             icon: icon?.isEmpty == true ? nil : icon,
-            hasMetaFile: true
+            hasMetaFile: true,
+            projectID: projectID
         )
         let data = ProjectNodeCodec.serialize(node)
         try FileManager.default.createDirectory(at: metaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
