@@ -65,7 +65,11 @@ struct SmartGridColumnSpec: Sendable, Equatable, Hashable, Identifiable {
 /// Maps declarative `ViewSpec.columns` keys to `NSTableColumn` specs and cell display strings.
 @MainActor
 final class SmartGridColumnRegistry {
-    private static let fallbackKeys = ["status", "title", "priority", "due", "est", "act", "tags", "project"]
+    static let fallbackKeys = ["status", "title", "priority", "owner", "progress", "risk", "due", "est", "act", "tags", "project"]
+
+    static func columnTitle(for key: String) -> String {
+        makeSpec(for: key, widthOverride: nil).title
+    }
     private var widthOverrides: [String: CGFloat] = [:]
     private(set) var activeSpecs: [SmartGridColumnSpec] = []
 

@@ -236,7 +236,7 @@ public struct ViewSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
         filter: ViewFilterSpec(statuses: [.todo, .doing, .blocked], includePrivate: true),
         groupBy: .priority,
         sortBy: .due,
-        columns: ["status", "title", "priority", "due", "est", "act", "module"],
+        columns: ["status", "title", "priority", "owner", "progress", "risk", "due", "est", "act", "module"],
         showLeafRollup: true
     )
 
@@ -256,7 +256,7 @@ public struct ViewSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
         filter: ViewFilterSpec(statuses: [.blocked], includePrivate: true),
         groupBy: .project,
         sortBy: .priority,
-        columns: ["status", "title", "priority", "due", "project", "section"],
+        columns: ["status", "title", "priority", "owner", "blocked_reason", "risk", "due", "project", "section"],
         showLeafRollup: true
     )
 

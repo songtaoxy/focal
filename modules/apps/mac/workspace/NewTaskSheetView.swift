@@ -18,6 +18,15 @@ struct NewTaskSheetView: View {
     @State private var estText: String = ""
     @State private var tagsText: String = ""
     @State private var bodyMarkdown: String = ""
+    @State private var isMgmtExpanded: Bool = false
+    @State private var codeText: String = ""
+    @State private var taskType: TaskKindType? = nil
+    @State private var ownerText: String = ""
+    @State private var milestoneText: String = ""
+    @State private var progressText: String = ""
+    @State private var risk: RiskLevel? = nil
+    @State private var startText: String = ""
+    @State private var summaryText: String = ""
     @State private var isSubmitting: Bool = false
     @FocusState private var titleFocused: Bool
 
@@ -74,6 +83,32 @@ struct NewTaskSheetView: View {
                 TextField("预估工时（分钟，可选）", text: $estText)
                 TextField("标签（空格或逗号分隔）", text: $tagsText)
 
+                DisclosureGroup("管理属性（可选）", isExpanded: $isMgmtExpanded) {
+                    TextField("编码（如 T-101）", text: $codeText)
+                    Picker("类型", selection: $taskType) {
+                        Text("无").tag(TaskKindType?.none)
+                        ForEach(TaskKindType.allCases, id: \.self) { kind in
+                            Text(kind.rawValue).tag(TaskKindType?.some(kind))
+                        }
+                    }
+                    TextField("负责人", text: $ownerText)
+                    TextField("里程碑（如 M1）", text: $milestoneText)
+                    TextField("进度（0-100）", text: $progressText)
+                    Picker("风险", selection: $risk) {
+                        Text("无").tag(RiskLevel?.none)
+                        ForEach(RiskLevel.allCases, id: \.self) { level in
+                            Text(level.rawValue).tag(RiskLevel?.some(level))
+                        }
+                    }
+                    TextField("开始日期 (YYYY-MM-DD)", text: $startText)
+                    TextField("摘要", text: $summaryText)
+                    if let mgmtValidationMessage {
+                        Text(mgmtValidationMessage)
+                            .font(FocalTypography.caption)
+                            .foregroundStyle(FocalColorPalette.statusBlocked.color)
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 4) {
                     Text("初始 Markdown 正文（可选）")
                         .font(FocalTypography.caption)
@@ -102,7 +137,11 @@ struct NewTaskSheetView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
+                .disabled(
+                    title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || mgmtValidationMessage != nil
+                    || isSubmitting
+                )
             }
         }
         .padding(18)
@@ -119,15 +158,42 @@ struct NewTaskSheetView: View {
         }
     }
 
+    private var mgmtValidationMessage: String? {
+        let trimmed = progressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, Int(trimmed) == nil {
+            return "进度需为 0-100 整数"
+        }
+        return nil
+    }
+
+    private func buildManagementPatch() -> TaskManagementPatch {
+        func nonEmpty(_ raw: String) -> String? {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        let progressVal = nonEmpty(progressText).flatMap(Int.init)
+        return TaskManagementPatch(
+            newCode: nonEmpty(codeText),
+            newType: taskType,
+            newProgress: progressVal,
+            newStart: nonEmpty(startText),
+            newOwner: nonEmpty(ownerText),
+            newMilestone: nonEmpty(milestoneText),
+            newSummary: nonEmpty(summaryText),
+            newRisk: risk
+        )
+    }
+
     private func submit() {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTitle.isEmpty, !isSubmitting else { return }
+        guard !trimmedTitle.isEmpty, mgmtValidationMessage == nil, !isSubmitting else { return }
         isSubmitting = true
         let due = dueText.trimmingCharacters(in: .whitespacesAndNewlines)
         let est = Int(estText.trimmingCharacters(in: .whitespacesAndNewlines))
         let tags = tagsText
             .split { $0 == " " || $0 == "," || $0 == "，" }
             .map(String.init)
+        let mgmtPatch = buildManagementPatch()
         let draft = TaskCreateDraft(
             title: trimmedTitle,
             status: status,
@@ -141,6 +207,9 @@ struct NewTaskSheetView: View {
         )
         Task {
             let created = await coordinator.createTask(draft)
+            if let anchorID = created, !mgmtPatch.isEmpty {
+                _ = await coordinator.updateTaskManagement(anchorID: anchorID, patch: mgmtPatch)
+            }
             isSubmitting = false
             if created != nil {
                 coordinator.dismissCreateTask()

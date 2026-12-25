@@ -10,6 +10,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
     let viewSpec: ViewSpec?
     let isSearchActive: Bool
     let highlightedAnchor: AnchorID?
+    let columnRevision: Int
     let onToggleStatus: (AnchorID, TaskStatus) -> Void
     let onUndo: () -> Void
     let onRedo: () -> Void
@@ -21,6 +22,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
         viewSpec: ViewSpec?,
         isSearchActive: Bool,
         highlightedAnchor: AnchorID?,
+        columnRevision: Int = 0,
         onToggleStatus: @escaping (AnchorID, TaskStatus) -> Void,
         onUndo: @escaping () -> Void,
         onRedo: @escaping () -> Void,
@@ -31,6 +33,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
         self.viewSpec = viewSpec
         self.isSearchActive = isSearchActive
         self.highlightedAnchor = highlightedAnchor
+        self.columnRevision = columnRevision
         self.onToggleStatus = onToggleStatus
         self.onUndo = onUndo
         self.onRedo = onRedo
@@ -46,6 +49,7 @@ struct SmartGridBridgeView: NSViewRepresentable {
         self.viewSpec = coordinator.selectedViewSpec
         self.isSearchActive = coordinator.searchResults != nil
         self.highlightedAnchor = coordinator.highlightedTaskAnchor
+        self.columnRevision = SmartGridColumnPreferences.shared.revision
         self.onToggleStatus = { anchorID, nextStatus in
             Task { await coordinator.toggleTaskStatus(anchorID: anchorID, to: nextStatus) }
         }
