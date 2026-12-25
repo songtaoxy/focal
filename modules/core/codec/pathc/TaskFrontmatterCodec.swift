@@ -10,26 +10,35 @@ public enum PathCCodecError: Error, Sendable, Equatable {
     case taskNotFound(AnchorID)
 }
 
-/// Lossless parser, serializer, and targeted Frontmatter patcher for Path C single-task `.md` files.
+/// Lossless parser, serializer, healer, and targeted Frontmatter patcher for task/clip `.md` files.
 public enum TaskFrontmatterCodec {
     static let knownKeys: Set<String> = [
-        "id", "title", "status", "parent", "section", "order",
+        "task", "clip", "id", "parent_id", "title", "status", "parent", "section", "order",
         "priority", "tags", "private", "due", "sched", "done",
         "remind", "est", "act", "rec", "custom", "archived_from",
         "created", "updated",
     ]
 
-    /// Parses a standalone Path C task file while capturing exact body bytes after the closing `---`.
+    /// Parses a standalone task or clip `.md` file while preserving exact body bytes and legacy `parent`.
     public static func parse(data: Data, filePath: String, fallbackAnchorID: AnchorID? = nil) throws -> TaskFileDocument {
         guard let text = String(data: data, encoding: .utf8) else { throw PathCCodecError.invalidUTF8 }
         let lineEnding: LineEnding = text.contains("\r\n") ? .crlf : .lf
         let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
         let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
         let s = parsed.scalars
-        let anchorID = s["id"].flatMap(AnchorID.init(rawValue:))
+        let anchorID = TaskFrontmatterYAML.emptyToNil(s["id"]).flatMap(AnchorID.init(rawValue:))
             ?? fallbackAnchorID
             ?? TaskTreeKeys.extractAnchorID(fromFileName: filePath)
         guard let resolvedID = anchorID else { throw PathCCodecError.missingAnchorID(filePath) }
+
+        let recordKind: FocalRecordKind
+        if TaskFrontmatterYAML.isFlagY(s["task"]) {
+            recordKind = .task
+        } else if TaskFrontmatterYAML.isFlagY(s["clip"]) {
+            recordKind = .clip
+        } else {
+            recordKind = .task
+        }
 
         let meta = InlineMeta(
             priority: s["priority"].flatMap { $0.isEmpty || $0 == "null" ? nil : Priority(rawValue: $0.lowercased()) },
@@ -48,7 +57,7 @@ public enum TaskFrontmatterCodec {
             anchorID: resolvedID,
             filePath: filePath,
             projectPath: inferProjectPath(fromFilePath: filePath),
-            parentAnchorID: s["parent"].flatMap { $0.isEmpty || $0 == "null" ? nil : AnchorID(rawValue: $0) },
+            parentAnchorID: TaskFrontmatterYAML.emptyToNil(s["parent"]).flatMap(AnchorID.init(rawValue:)),
             section: s["section"] ?? "",
             orderKey: TaskFrontmatterYAML.emptyToNil(s["order"]) ?? "1000",
             status: s["status"].flatMap(TaskStatus.init(rawValue:)) ?? .todo,
@@ -56,15 +65,17 @@ public enum TaskFrontmatterCodec {
             meta: meta,
             bodyMarkdown: String(data: split.bodyBytes, encoding: .utf8) ?? "",
             archivedFrom: TaskFrontmatterYAML.emptyToNil(s["archived_from"]),
-            created: TaskFrontmatterYAML.emptyToNil(s["created"]),
+            created: TaskFrontmatterYAML.emptyToNil(s["created"]) ?? TaskFrontmatterYAML.emptyToNil(s["created_at"]),
             updated: TaskFrontmatterYAML.emptyToNil(s["updated"]),
             lineEnding: lineEnding,
             rawFrontmatter: split.rawFrontmatter,
-            extraFrontmatter: s.filter { !knownKeys.contains($0.key) }
+            extraFrontmatter: s.filter { !knownKeys.contains($0.key) },
+            parentProjectID: TaskFrontmatterYAML.emptyToNil(s["parent_id"]),
+            recordKind: recordKind
         )
     }
 
-    /// Serializes a `TaskFileDocument` into canonical Path C Markdown bytes.
+    /// Serializes a `TaskFileDocument` into canonical YAML Frontmatter (`task: Y` or `clip: Y`) + Markdown body.
     public static func serialize(_ doc: TaskFileDocument) -> Data {
         let eol = doc.lineEnding.rawValue
         let fm = TaskFrontmatterYAML.renderFrontmatter(doc, eol: eol)
@@ -109,7 +120,11 @@ public enum TaskFrontmatterCodec {
             updated: patch.newUpdated ?? current.updated,
             lineEnding: current.lineEnding,
             rawFrontmatter: "",
-            extraFrontmatter: current.extraFrontmatter
+            extraFrontmatter: current.extraFrontmatter,
+            projectID: current.projectID,
+            parentProjectID: current.parentProjectID,
+            mountID: current.mountID,
+            recordKind: current.recordKind
         )
         let eol = current.lineEnding.rawValue
         var out = Data(TaskFrontmatterYAML.renderFrontmatter(next, eol: eol).utf8)
@@ -123,6 +138,55 @@ public enum TaskFrontmatterCodec {
             out.append(split.bodyBytes)
         }
         return out
+    }
+
+    /// Losslessly heals missing `id` (and optionally missing `parent_id` key) on hand-written task/clip files.
+    public static func healMissingMetadataIfNeeded(
+        data: Data,
+        filePath: String,
+        defaultParentID: String? = nil,
+        ensureParentIDKey: Bool = true,
+        generator: CrockfordBase32Generator = CrockfordBase32Generator()
+    ) throws -> (data: Data, document: TaskFileDocument, didHeal: Bool) {
+        let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
+        let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
+        let existingID = TaskFrontmatterYAML.emptyToNil(parsed.scalars["id"]).flatMap(AnchorID.init(rawValue:))
+        let generatedID = existingID == nil ? generator.generate().rawValue : nil
+        let patched = try TaskFrontmatterYAML.patchMetadataLines(
+            data: data,
+            requireID: true,
+            newID: generatedID,
+            ensureParentIDKey: ensureParentIDKey,
+            defaultParentID: defaultParentID,
+            promoteToTask: false
+        )
+        let fallback = existingID ?? generatedID.flatMap(AnchorID.init(rawValue:))
+        let doc = try parse(data: patched.data, filePath: filePath, fallbackAnchorID: fallback)
+        return (patched.data, doc, patched.didChange)
+    }
+
+    /// Losslessly promotes a `clip: Y` Markdown file to `task: Y`, preserving all clip YAML fields and body bytes.
+    public static func promoteClipToTask(
+        data: Data,
+        filePath: String,
+        defaultParentID: String? = nil,
+        generator: CrockfordBase32Generator = CrockfordBase32Generator()
+    ) throws -> (data: Data, document: TaskFileDocument, didPromote: Bool) {
+        let split = TaskFrontmatterYAML.splitFrontmatter(data: data)
+        let parsed = TaskFrontmatterYAML.parseYAMLMap(split.frontmatterBody)
+        let existingID = TaskFrontmatterYAML.emptyToNil(parsed.scalars["id"]).flatMap(AnchorID.init(rawValue:))
+        let generatedID = existingID == nil ? generator.generate().rawValue : nil
+        let patched = try TaskFrontmatterYAML.patchMetadataLines(
+            data: data,
+            requireID: true,
+            newID: generatedID,
+            ensureParentIDKey: true,
+            defaultParentID: defaultParentID,
+            promoteToTask: true
+        )
+        let fallback = existingID ?? generatedID.flatMap(AnchorID.init(rawValue:))
+        let doc = try parse(data: patched.data, filePath: filePath, fallbackAnchorID: fallback)
+        return (patched.data, doc, patched.didChange)
     }
 
     public static func inferProjectPath(fromFilePath filePath: String) -> String {
