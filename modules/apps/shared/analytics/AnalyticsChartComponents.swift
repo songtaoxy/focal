@@ -1,13 +1,28 @@
-#if os(macOS)
 import FocalCore
 import FocalDesign
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 struct AnalyticsBarRow: Identifiable {
     let id: String
     let label: String
     let count: Int
     let tint: Color
+}
+
+enum AnalyticsPasteboard {
+    static func copy(_ markdown: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(markdown, forType: .string)
+        #elseif os(iOS)
+        UIPasteboard.general.string = markdown
+        #endif
+    }
 }
 
 struct AnalyticsMetricCard: View {
@@ -22,10 +37,12 @@ struct AnalyticsMetricCard: View {
                 Text(title)
                     .font(FocalTypography.caption)
                     .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                    .lineLimit(1)
                 Text(value)
                     .font(.system(size: 22, weight: .semibold).monospacedDigit())
                     .foregroundStyle(accent)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(subtitle)
                     .font(FocalTypography.numericCaption)
                     .foregroundStyle(FocalColorPalette.secondaryText.color)
@@ -95,6 +112,8 @@ struct AnalyticsTrendChartCard: View {
                     Text("完成 \(totalCompleted) 项 · 实际 \(FocalDurationFormatter.format(minutes: totalActual))")
                         .font(FocalTypography.numericCaption)
                         .foregroundStyle(FocalColorPalette.secondaryText.color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
 
                 HStack(alignment: .bottom, spacing: points.count <= 7 ? 10 : 4) {
@@ -121,7 +140,9 @@ struct AnalyticsTrendChartCard: View {
                                 .frame(height: 12)
                         }
                         .frame(maxWidth: .infinity)
+                        #if os(macOS)
                         .help("\(point.date)：完成 \(point.completedCount) 项，实际叶子工时 \(FocalDurationFormatter.format(minutes: point.actualLeafMinutes))")
+                        #endif
                     }
                 }
                 .frame(height: 108)
@@ -191,4 +212,31 @@ struct AnalyticsEffortCard: View {
         }
     }
 }
-#endif
+
+enum AnalyticsRowBuilder {
+    static func statusRows(report: WorkspaceAnalyticsReport) -> [AnalyticsBarRow] {
+        let names: [(TaskStatus, String)] = [
+            (.todo, "待办 [ ]"),
+            (.doing, "进行中 [-]"),
+            (.blocked, "阻塞 [!]"),
+            (.done, "已完成 [x]"),
+            (.canceled, "已取消 [~]"),
+        ]
+        return names.map { status, label in
+            AnalyticsBarRow(
+                id: status.rawValue,
+                label: label,
+                count: report.count(for: status),
+                tint: FocalColorPalette.statusColor(for: status)
+            )
+        }
+    }
+
+    static func priorityRows(report: WorkspaceAnalyticsReport) -> [AnalyticsBarRow] {
+        report.priorityCounts.map { bucket in
+            let label = bucket.priority.map { $0.dslToken.uppercased() } ?? "无优先级"
+            let tint = bucket.priority.map { FocalColorPalette.priorityToken(for: $0).color } ?? FocalColorPalette.tertiaryText.color
+            return AnalyticsBarRow(id: bucket.id, label: label, count: bucket.totalCount, tint: tint)
+        }
+    }
+}
