@@ -97,6 +97,13 @@ struct ClipVaultView: View {
                 }
             }
             Spacer()
+            Button {
+                NotificationCenter.default.post(name: DesktopClipCoordinator.triggerCaptureNotification, object: nil)
+            } label: {
+                Label("桌面剪藏", systemImage: "doc.on.clipboard")
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .help("从当前前台应用剪藏选中文本 (⌥⇧S)")
             Button("绑定目录…") { chooseFolder() }
                 .buttonStyle(.bordered).controlSize(.small)
                 .help("绑定任意 iCloud Drive 或本地摘录目录（与 FocaliOS 共用同一目录）")

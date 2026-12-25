@@ -36,11 +36,30 @@ private final class FocalMacNotificationDelegate: NSObject, UNUserNotificationCe
 }
 #endif
 
-/// macOS application entrypoint injecting `AppCoordinator`, `MenuBarExtra`, `SpaceRegistry`,
-/// `UNUserNotificationScheduler`, undo/redo shortcuts, and `focal://` deep links.
+private final class FocalMacAppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor static var launchHandler: (() -> Void)?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = notification
+        Task { @MainActor in
+            Self.launchHandler?()
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        _ = sender
+        return false
+    }
+}
+
+/// macOS application entrypoint injecting `AppCoordinator`, `DesktopClipCoordinator`,
+/// `FocalLaunchAtLoginService`, `MenuBarExtra`, `Settings`, and `focal://` deep links.
 @main
 struct FocalMacApp: App {
+    @NSApplicationDelegateAdaptor(FocalMacAppDelegate.self) private var appDelegate
     @StateObject private var coordinator: AppCoordinator
+    @StateObject private var desktopClip: DesktopClipCoordinator
+    @StateObject private var launchAtLogin: FocalLaunchAtLoginService
     @StateObject private var quickHUD: QuickHUDPanelController
     @StateObject private var focusTimer = FocusTimerController()
     @StateObject private var triageStore = InboxTriageDiffStore()
@@ -55,8 +74,16 @@ struct FocalMacApp: App {
 
     init() {
         let sharedCoordinator = AppCoordinator()
+        let sharedLaunchAtLogin = FocalLaunchAtLoginService()
+        let sharedDesktopClip = DesktopClipCoordinator(coordinator: sharedCoordinator)
         _coordinator = StateObject(wrappedValue: sharedCoordinator)
+        _launchAtLogin = StateObject(wrappedValue: sharedLaunchAtLogin)
+        _desktopClip = StateObject(wrappedValue: sharedDesktopClip)
         _quickHUD = StateObject(wrappedValue: QuickHUDPanelController(coordinator: sharedCoordinator))
+        FocalMacAppDelegate.launchHandler = {
+            sharedLaunchAtLogin.bootstrapDefaultIfNeeded()
+            sharedDesktopClip.start()
+        }
     }
 
     var body: some Scene {
@@ -83,6 +110,11 @@ struct FocalMacApp: App {
                     quickHUD.toggle()
                 }
                 .keyboardShortcut(.space, modifiers: [.command, .shift])
+
+                Button("桌面剪藏") {
+                    desktopClip.triggerCapture()
+                }
+                .keyboardShortcut("s", modifiers: [.option, .shift])
             }
             CommandGroup(replacing: .undoRedo) {
                 Button("撤销") {
@@ -115,6 +147,9 @@ struct FocalMacApp: App {
                     if let url = FocalIntentRoutes.url(for: .view(id: "today")) {
                         Task { await coordinator.handleDeepLink(url) }
                     }
+                },
+                onOpenDesktopClip: {
+                    desktopClip.triggerCapture()
                 }
             )
         } label: {
@@ -127,11 +162,21 @@ struct FocalMacApp: App {
             }
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            FocalMacSettingsView(
+                coordinator: coordinator,
+                desktopClip: desktopClip,
+                launchAtLogin: launchAtLogin
+            )
+        }
     }
 
     private func bootstrapWave4IfNeeded() async {
         guard !didBootstrapWave4 else { return }
         didBootstrapWave4 = true
+        launchAtLogin.bootstrapDefaultIfNeeded()
+        desktopClip.start()
         await coordinator.bindSpaceRegistry(spaceRegistry)
         #if canImport(UserNotifications)
         coordinator.bindNotificationScheduler(notificationScheduler)

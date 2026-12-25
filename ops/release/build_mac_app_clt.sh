@@ -141,6 +141,8 @@ cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
   <string>Focal 需要访问麦克风以支持语音快速捕获与端云混合转写。</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Focal 需要语音识别权限以在本地生成任务草稿原文。</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Focal 桌面剪藏需要读取浏览器当前标签页的标题与网址。</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
 </dict>
