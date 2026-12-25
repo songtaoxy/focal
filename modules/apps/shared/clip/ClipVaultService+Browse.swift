@@ -68,9 +68,10 @@ public extension ClipVaultService {
 
     private func withScopedLocation<T>(_ body: (ResolvedClipStorageLocation) throws -> T) rethrows -> T {
         let loc = currentLocation()
-        let accessed = loc.rootURL.startAccessingSecurityScopedResource()
+        let scopeURL = currentSecurityScopeURL()
+        let accessed = scopeURL.startAccessingSecurityScopedResource()
         defer {
-            if accessed { loc.rootURL.stopAccessingSecurityScopedResource() }
+            if accessed { scopeURL.stopAccessingSecurityScopedResource() }
         }
         return try body(loc)
     }

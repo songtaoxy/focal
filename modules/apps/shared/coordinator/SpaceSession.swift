@@ -69,6 +69,9 @@ public actor SpaceSession {
         case pathC
     }
 
+    var activeVault: VaultDescriptor?
+    var activeFilterConfig: VaultFilterConfig
+    var lastVaultScanResult: VaultScanResult?
     var undoSourceStack: [UndoSource] = []
     var redoSourceStack: [UndoSource] = []
     var consumedSpoolFingerprints: Set<String> = []
@@ -85,12 +88,18 @@ public actor SpaceSession {
         databaseURL: URL? = nil,
         codec: FocalCodec = FocalCodec(),
         viewSpecLoader: ViewSpecLoader = ViewSpecLoader(),
-        debounceNanoseconds: UInt64 = 50_000_000
+        debounceNanoseconds: UInt64 = 50_000_000,
+        vault: VaultDescriptor? = nil,
+        globalFilterConfig: VaultFilterConfig = .defaultGlobal
     ) throws {
         self.space = space
+        self.activeVault = vault
+        self.activeFilterConfig = globalFilterConfig
         let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
         let busURL = URL(fileURLWithPath: space.syncBusPath, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-        let resolvedDB = databaseURL ?? Self.defaultDatabaseURL(for: space.id)
+        let resolvedDB = databaseURL
+            ?? vault.map { VaultRegistryStore.databaseURL(for: $0.id) }
+            ?? Self.defaultDatabaseURL(for: space.id)
         try FileManager.default.createDirectory(
             at: resolvedDB.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -177,6 +186,10 @@ public actor SpaceSession {
     /// Incrementally scans and indexes every `.md` document under the space root.
     @discardableResult
     public func reindexAll() async throws -> Int {
+        if activeVault != nil {
+            let scan = try await syncVaultRepository()
+            return scan.records.count
+        }
         _ = try await reconcilePathCSyncBusIfNeeded()
         let files = Self.collectMarkdownFiles(under: repoRootURL)
         var presentPaths = Set<String>()
@@ -302,6 +315,23 @@ public actor SpaceSession {
     }
 
     private func handleWatcherChanges(_ changedRelativePaths: [String]) async {
+        if activeVault != nil {
+            let viewsChanged = changedRelativePaths.contains {
+                let n = $0.replacingOccurrences(of: "\\", with: "/")
+                return n.hasPrefix("views/") && n.lowercased().hasSuffix(".json")
+            }
+            if viewsChanged { _ = reloadViewPresets() }
+            let scan = try? await syncVaultRepository()
+            if let onExternalChange {
+                await onExternalChange(SpaceSessionChangeEvent(
+                    changedRelativePaths: changedRelativePaths,
+                    updatedCount: scan?.records.count ?? 0,
+                    deletedCount: 0,
+                    viewPresetsReloaded: viewsChanged
+                ))
+            }
+            return
+        }
         var updatedCount = 0
         var deletedCount = 0
         var viewsChanged = false

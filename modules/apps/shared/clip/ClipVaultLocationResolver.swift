@@ -183,7 +183,7 @@ public struct ClipVaultLocationResolver: Sendable {
         return trimmed.isEmpty ? "Clips" : trimmed
     }
 
-    private static func humanReadablePath(for url: URL) -> String {
+    static func humanReadablePath(for url: URL) -> String {
         let path = url.path
         if let range = path.range(of: "com~apple~CloudDocs/") {
             return "iCloud Drive/" + path[range.upperBound...]
