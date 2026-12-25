@@ -43,7 +43,7 @@ struct VaultMountRowView: View {
                 Spacer()
                 Text(statusLabel(state))
                     .font(.caption2)
-                    .foregroundStyle(healthy ? .secondary : .orange)
+                    .foregroundStyle(healthy ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
             }
         }
         .padding(.vertical, 2)

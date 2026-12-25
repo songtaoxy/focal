@@ -155,15 +155,15 @@ public extension VaultRegistryStore {
         let accessed = alreadyAccessing ? false : folderURL.startAccessingSecurityScopedResource()
         defer { if accessed { folderURL.stopAccessingSecurityScopedResource() } }
         #if os(macOS)
-        let options: URL.BookmarkCreationOptions = [.withSecurityScope]
+        let data: Data
+        if let scoped = try? folderURL.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            data = scoped
+        } else {
+            data = try folderURL.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
         #else
-        let options: URL.BookmarkCreationOptions = []
+        let data = try folderURL.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         #endif
-        let data = try folderURL.bookmarkData(
-            options: options,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
         let key = bookmarkKey ?? Self.bookmarkKey(vaultID: vaultID, mountID: mountID)
         defaults.set(data, forKey: key)
         return .authorized
@@ -179,16 +179,15 @@ public extension VaultRegistryStore {
         if let data = defaults.data(forKey: key) {
             var isStale = false
             #if os(macOS)
-            let options: URL.BookmarkResolutionOptions = [.withSecurityScope]
-            #else
-            let options: URL.BookmarkResolutionOptions = []
-            #endif
-            guard let resolved = try? URL(
-                resolvingBookmarkData: data, options: options,
-                relativeTo: nil, bookmarkDataIsStale: &isStale
-            ) else {
-                return (nil, .needsReauthorization)
+            var resolved = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &isStale)
+            if resolved == nil {
+                isStale = false
+                resolved = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale)
             }
+            #else
+            let resolved = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale)
+            #endif
+            guard let resolved else { return (nil, .needsReauthorization) }
             let exists = FileManager.default.fileExists(atPath: resolved.path)
             if isStale, (try? saveMountBookmark(vaultID: vaultID, mountID: mount.id, bookmarkKey: key, folderURL: resolved)) != nil {
                 return (resolved, exists ? .staleRefreshed : .missingDirectory)

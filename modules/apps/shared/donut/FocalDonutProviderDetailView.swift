@@ -33,7 +33,7 @@ struct FocalDonutProviderDetailView: View {
                         Text("凭据状态")
                         Spacer()
                         Text(hasStoredKey ? "已配置" : "未配置")
-                            .foregroundStyle(hasStoredKey ? .green : .secondary)
+                            .foregroundStyle(hasStoredKey ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                     }
                     SecureField("输入 API Key（保存后清空输入框）", text: $apiKeyDraft)
                     HStack {

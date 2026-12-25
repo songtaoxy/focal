@@ -78,12 +78,12 @@ struct VaultFilterRuleEditor: View {
                   ? "exclamationmark.triangle.fill"
                   : (isRegex ? "chevron.left.forwardslash.chevron.right" : "minus.circle"))
                 .font(.caption)
-                .foregroundStyle(isInvalid ? .red : .secondary)
+                .foregroundStyle(isInvalid ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(isInvalid ? .red : .primary)
+                    .foregroundStyle(isInvalid ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                     .lineLimit(1)
                 if isInvalid, let error = validation?.errorMessage {
                     Text(error)

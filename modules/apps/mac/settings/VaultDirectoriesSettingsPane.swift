@@ -185,7 +185,7 @@ struct VaultDirectoriesSettingsPane: View {
             }
             LabeledContent("最近扫描诊断") {
                 Text(coordinator.vaultDiagnostics.isEmpty ? "无异常" : "\(coordinator.vaultDiagnostics.count) 项提示")
-                    .foregroundStyle(coordinator.vaultDiagnostics.isEmpty ? .secondary : .orange)
+                    .foregroundStyle(coordinator.vaultDiagnostics.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
             }
         }
     }

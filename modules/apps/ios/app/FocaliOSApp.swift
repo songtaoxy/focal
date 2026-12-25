@@ -31,7 +31,7 @@ struct FocaliOSApp: App {
                     clipController.handleWakeSignal(signal)
                 }
                 Task {
-                    await coordinator.restoreLastWorkspaceIfNeeded()
+                    await coordinator.bootstrapVaults()
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
