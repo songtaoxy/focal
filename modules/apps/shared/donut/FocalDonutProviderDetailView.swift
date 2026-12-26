@@ -54,6 +54,24 @@ struct FocalDonutProviderDetailView: View {
             }
 
             Section("能力槽位路由") {
+                DonutSettingsLabeledRow("默认能力槽位", subtitle: "宿主业务禁止硬编码模型名称") {
+                    Picker("默认槽位", selection: $store.embeddedConfig.defaultSlot) {
+                        ForEach(DonutSlot.allCases) { slot in
+                            Text(slot.rawValue).tag(slot)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
+                }
+                DonutSettingsLabeledRow("流式预览节流", subtitle: "隔离宿主 120Hz 编辑器热路径") {
+                    Picker("帧率", selection: $store.embeddedConfig.streamThrottleHz) {
+                        Text("30 Hz（推荐）").tag(30)
+                        Text("20 Hz").tag(20)
+                        Text("15 Hz").tag(15)
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
+                }
                 ForEach(DonutSlot.allCases) { slot in
                     slotRow(for: slot)
                 }

@@ -1,17 +1,28 @@
 import SwiftUI
 import DonutKit
 
-/// Standalone AI configuration view allowing Focal users to configure providers, keys, slots, and skills without Donut.app.
+/// Standalone native 4-category AI configuration view for Focal (providers, instructions, skills, privacy/appearance).
 public struct FocalDonutSettingsView: View {
-    private enum SettingsTab: String, CaseIterable, Identifiable {
-        case providers = "服务商与密钥"
-        case advanced = "槽位·隐私·技能"
+    private enum SettingsCategory: String, CaseIterable, Identifiable {
+        case providers = "服务商与模型"
+        case instructions = "指令与会话"
+        case skills = "技能库"
+        case privacyAndAppearance = "隐私与外观"
 
         var id: String { rawValue }
+
+        var symbolName: String {
+            switch self {
+            case .providers: return "sparkles"
+            case .instructions: return "text.alignleft"
+            case .skills: return "wand.and.stars"
+            case .privacyAndAppearance: return "lock.shield.fill"
+            }
+        }
     }
 
     @ObservedObject var store: FocalDonutStore
-    @State private var activeTab: SettingsTab = .providers
+    @State private var activeCategory: SettingsCategory = .providers
     @State private var selectedProviderID: UUID? = FocalDonutDefaults.deepSeekID
     @State private var searchQuery: String = ""
 
@@ -34,29 +45,69 @@ public struct FocalDonutSettingsView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Picker("", selection: $activeTab) {
-                    ForEach(SettingsTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 320)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
+            categoryBar
             Divider()
-
-            if activeTab == .providers {
-                providersSplitView
-            } else {
-                DonutEmbeddedSettingsView(config: $store.embeddedConfig, skills: store.skills)
-            }
+            categoryContent
         }
         #if os(macOS)
         .frame(minWidth: 680, minHeight: 460)
         #endif
+    }
+
+    @ViewBuilder
+    private var categoryBar: some View {
+        #if os(macOS)
+        HStack {
+            Picker("", selection: $activeCategory) {
+                ForEach(SettingsCategory.allCases) { category in
+                    Text(category.rawValue).tag(category)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 480)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        #else
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SettingsCategory.allCases) { category in
+                    let isSelected = activeCategory == category
+                    Button {
+                        activeCategory = category
+                    } label: {
+                        Label(category.rawValue, systemImage: category.symbolName)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var categoryContent: some View {
+        switch activeCategory {
+        case .providers:
+            providersSplitView
+        case .instructions:
+            FocalDonutInstructionsSettingsSection(store: store)
+        case .skills:
+            FocalDonutSkillsSettingsSection(store: store)
+        case .privacyAndAppearance:
+            FocalDonutPrivacyAppearanceSection(store: store)
+        }
     }
 
     private var providersSplitView: some View {
