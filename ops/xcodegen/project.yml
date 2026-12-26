@@ -76,6 +76,10 @@ targets:
         product: MTableMacWorkbench
       - package: MTable
         product: MTableFormUI
+      - package: MTable
+        product: MTableAutomation
+      - package: MTable
+        product: MTablePython
       - package: Vellum
         product: VellumLite
       - package: Donut
