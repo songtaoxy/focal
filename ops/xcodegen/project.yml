@@ -13,6 +13,10 @@ configFiles:
 packages:
   Donut:
     path: ../.generated/DonutPkg
+  MTable:
+    path: ../.generated/MTablePkg
+  Vellum:
+    path: ../.generated/VellumPkg
 
 targets:
   FocalCore:
@@ -20,6 +24,19 @@ targets:
     platform: [macOS, iOS]
     sources:
       - path: ../../modules/core
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+  FocalVaultBridge:
+    type: framework
+    platform: [macOS, iOS]
+    sources:
+      - path: ../../modules/bridge
+    dependencies:
+      - target: FocalCore_${platform}
+      - package: MTable
+        product: MTableKernel
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -45,7 +62,22 @@ targets:
         buildPhase: resources
     dependencies:
       - target: FocalCore_macOS
+      - target: FocalVaultBridge_macOS
       - target: FocalDesign_macOS
+      - package: MTable
+        product: MTableKernel
+      - package: MTable
+        product: MTableLayout
+      - package: MTable
+        product: MTableSurface
+      - package: MTable
+        product: MTableWorkbench
+      - package: MTable
+        product: MTableMacWorkbench
+      - package: MTable
+        product: MTableFormUI
+      - package: Vellum
+        product: VellumLite
       - package: Donut
         product: DonutKit
     info:
@@ -91,7 +123,14 @@ targets:
         buildPhase: resources
     dependencies:
       - target: FocalCore_iOS
+      - target: FocalVaultBridge_iOS
       - target: FocalDesign_iOS
+      - package: MTable
+        product: MTableKernel
+      - package: MTable
+        product: MTableFormUI
+      - package: Vellum
+        product: VellumLite
       - package: Donut
         product: DonutKit
       - target: FocalClipShareExtension
