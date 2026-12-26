@@ -36,6 +36,9 @@ public final class FocalDonutStore: ObservableObject {
     @Published public var embeddedConfig: DonutEmbeddedSettingsConfig {
         didSet { persist() }
     }
+    @Published public var instructions: DonutInstructionsConfig {
+        didSet { persistInstructions() }
+    }
     @Published public var selectedModelRef: DonutModelRef? {
         didSet { persistSelection() }
     }
@@ -44,8 +47,11 @@ public final class FocalDonutStore: ObservableObject {
     }
     @Published public private(set) var isRefreshingModels: Bool = false
     @Published public private(set) var configuredProviderIDs: Set<UUID> = []
-    @Published public private(set) var skills: [DonutSkill] = FocalDonutDefaults.skills
+    @Published public internal(set) var userSkills: [DonutSkill] = []
+    @Published public internal(set) var skills: [DonutSkill] = FocalDonutDefaults.skills
+    @Published public internal(set) var skillsStatusMessage: String?
 
+    public let assets: FocalDonutAssets
     public let router: CapabilityRouter
     public let vault: CredentialVault
     public let engine: DonutRuntimeEngine
@@ -62,20 +68,27 @@ public final class FocalDonutStore: ObservableObject {
 
     public init(
         defaults: UserDefaults = .standard,
-        legacyVault: SystemKeychainVault = SystemKeychainVault()
+        legacyVault: SystemKeychainVault = SystemKeychainVault(),
+        storagePaths: DonutHostStoragePaths = DonutHostStoragePaths(hostID: .focal)
     ) {
         self.defaults = defaults
         self.legacyVault = legacyVault
+        let assetsInstance = FocalDonutAssets(storagePaths: storagePaths)
+        assetsInstance.ensureLayout()
+        self.assets = assetsInstance
 
         let loaded = Self.loadPersistedConfig(from: defaults)
         let loadedSelection = Self.loadPersistedSelection(from: defaults)
         let initialProviders = loaded?.providers ?? FocalDonutDefaults.providers
         let initialBindings = loaded?.decodedSlotBindings() ?? FocalDonutDefaults.slotBindings
-        let initialEmbeddedConfig = loaded?.decodedEmbeddedConfig() ?? DonutEmbeddedSettingsConfig(hostID: .focal)
+        let defaultSkillsPath = storagePaths.userSkillsDirectory.path
+        let initialEmbeddedConfig = loaded?.decodedEmbeddedConfig(defaultSkillsDirectoryPath: defaultSkillsPath)
+            ?? DonutEmbeddedSettingsConfig(hostID: .focal, skillsDirectoryPath: defaultSkillsPath)
         self.providers = initialProviders
         self.slotBindings = initialBindings
         self.allowLocalForPrivate = loaded?.allowLocalForPrivate ?? false
         self.embeddedConfig = initialEmbeddedConfig
+        self.instructions = assetsInstance.loadAndReconcileInstructions()
         self.selectedModelRef = loadedSelection?.selectedModelRef
             ?? initialBindings[initialEmbeddedConfig.defaultSlot]?.primary
         self.selectedThinkingEffort = loadedSelection?.selectedThinkingEffort ?? .medium
@@ -90,6 +103,7 @@ public final class FocalDonutStore: ObservableObject {
         self.vault = vaultInstance
         self.router = routerInstance
         self.engine = DonutRuntimeEngine(router: routerInstance, vault: vaultInstance)
+        self.reloadSkills()
 
         Task { [weak self] in
             await self?.bootstrapSecrets()
@@ -212,6 +226,10 @@ public final class FocalDonutStore: ObservableObject {
     private static func loadPersistedSelection(from defaults: UserDefaults) -> PersistedSelection? {
         guard let data = defaults.data(forKey: selectionDefaultsKey) else { return nil }
         return try? JSONDecoder().decode(PersistedSelection.self, from: data)
+    }
+
+    private func persistInstructions() {
+        assets.saveInstructions(instructions)
     }
 
     private func persist() {

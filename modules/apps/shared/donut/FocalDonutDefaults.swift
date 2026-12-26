@@ -114,6 +114,30 @@ public enum FocalDonutDefaults {
             instructions: "基于提供的任务或摘录上下文，用简洁自然的中文分析今日 3 个最核心的推进重点、潜在风险与排查建议；直接以自然语言要点输出，不要强制使用 `- [ ] ` 待办格式。"
         ),
     ]
+
+    public static let builtInSkillIDs: Set<String> = Set(skills.map(\.id))
+
+    public static let builtInManualVersion = "1.0.0"
+
+    public static let builtInManual = DonutBuiltInManualDocument(
+        content: """
+        # Focal 内置使用说明
+
+        你是 **Focal** 待办与收件箱工作区中的 AI 助手。请遵循以下规范协作：
+
+        ## 1. 输出格式
+        - 默认输出清晰的结构化 Markdown（层级标题、要点清单、表格与带语言标注的代码块）。
+        - 仅在写回技能（如任务拆解、标题润色）或用户显式请求待办列表时，才输出 `- [ ] ` 格式。
+
+        ## 2. 隐私与本地路由
+        - 命中 `#private` / `@local` 或开启本地隐私路由时，仅允许调用本地回环模型（`127.0.0.1`），严禁外发敏感任务正文。
+        - 不要在回复中猜测或要求用户粘贴完整 API Key。
+
+        ## 3. 资产与技能隔离
+        - Focal 的指令配置（`config/instructions.json`）、用户技能（`skills/`）、内置技能快照（`builtin-skills/`）与会话目录（`sessions/`）均隔离在 `DonutHostStoragePaths(hostID: .focal)` 下。
+        """,
+        version: builtInManualVersion
+    )
 }
 
 /// Codable snapshot stored in Focal's private `UserDefaults` namespace.
@@ -155,15 +179,16 @@ struct FocalDonutPersistedConfig: Codable, Equatable, Sendable {
         return result.isEmpty ? FocalDonutDefaults.slotBindings : result
     }
 
-    func decodedEmbeddedConfig() -> DonutEmbeddedSettingsConfig {
-        DonutEmbeddedSettingsConfig(
+    func decodedEmbeddedConfig(defaultSkillsDirectoryPath: String = "") -> DonutEmbeddedSettingsConfig {
+        let trimmed = skillsDirectoryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DonutEmbeddedSettingsConfig(
             hostID: .focal,
             defaultSlot: defaultSlot,
             privacy: privacy,
             confirmBeforeApply: confirmBeforeApply,
             streamThrottleHz: streamThrottleHz,
             appearance: appearance,
-            skillsDirectoryPath: skillsDirectoryPath
+            skillsDirectoryPath: trimmed.isEmpty ? defaultSkillsDirectoryPath : trimmed
         )
     }
 }
