@@ -117,12 +117,14 @@ final class DesktopClipCoordinator: ObservableObject {
         let granted = DesktopClipAXReader.hasAccessibilityPermission(prompt: false)
         hasAccessibilityPermission = granted
         viewModel.updateAccessibilityPermission(granted)
+        selectionMonitor.refreshEventMonitors()
     }
 
     func requestAccessibilityPermission() {
         let granted = DesktopClipAXReader.hasAccessibilityPermission(prompt: true)
         hasAccessibilityPermission = granted
         viewModel.updateAccessibilityPermission(granted)
+        selectionMonitor.refreshEventMonitors()
     }
 
     func triggerCapture(trigger: DesktopClipTriggerKind = .hotkey) {
@@ -131,6 +133,7 @@ final class DesktopClipCoordinator: ObservableObject {
         captureGeneration &+= 1
         let currentGen = captureGeneration
         popoverController.hide()
+        selectionMonitor.setDismissMonitoringActive(false)
 
         captureWatchdogTask?.cancel()
         captureWatchdogTask = Task { @MainActor [weak self] in

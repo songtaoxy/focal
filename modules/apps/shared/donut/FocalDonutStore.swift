@@ -2,11 +2,31 @@ import Combine
 import Foundation
 import FocalCore
 import DonutKit
+#if os(macOS)
+import Security
+#endif
 
 /// Focal's standalone DonutKit runtime store using Focal's private UserDefaults & Keychain namespaces.
 @MainActor
 public final class FocalDonutStore: ObservableObject {
     public static let shared = FocalDonutStore()
+
+    #if os(macOS)
+    /// Ad-hoc CLT builds omit TeamIdentifier and trigger blocking SecurityAgent prompts on Keychain access.
+    public static let hasDeveloperSignature: Bool = {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return false }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dict = info as? [String: Any],
+              let teamID = dict[kSecCodeInfoTeamIdentifier as String] as? String else { return false }
+        return !teamID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }()
+    #else
+    public static let hasDeveloperSignature: Bool = true
+    #endif
 
     @Published public var providers: [DonutProviderConfig]
     @Published public var slotBindings: [DonutSlot: DonutSlotBinding]
@@ -61,7 +81,11 @@ public final class FocalDonutStore: ObservableObject {
         self.selectedThinkingEffort = loadedSelection?.selectedThinkingEffort ?? .medium
 
         let fallbackURL = Self.defaultVaultFallbackURL()
-        let vaultInstance = CredentialVault(service: FocalDonutDefaults.vaultService, fallbackFileURL: fallbackURL)
+        let vaultInstance = CredentialVault(
+            service: FocalDonutDefaults.vaultService,
+            fallbackFileURL: fallbackURL,
+            allowKeychain: Self.hasDeveloperSignature
+        )
         let routerInstance = CapabilityRouter(providers: initialProviders, bindings: initialBindings)
         self.vault = vaultInstance
         self.router = routerInstance
@@ -91,7 +115,7 @@ public final class FocalDonutStore: ObservableObject {
         let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw KeychainVaultError.emptySecret }
         _ = try await vault.setSecret(trimmed, for: providerID)
-        if providerID == FocalDonutDefaults.deepSeekID {
+        if providerID == FocalDonutDefaults.deepSeekID, Self.hasDeveloperSignature {
             try? legacyVault.saveSecret(trimmed, for: FocalDonutDefaults.legacyDeepSeekAccount)
         }
         await refreshConfiguredProviders()
@@ -99,7 +123,7 @@ public final class FocalDonutStore: ObservableObject {
 
     public func deleteAPIKey(for providerID: UUID) async {
         await vault.deleteSecret(for: providerID)
-        if providerID == FocalDonutDefaults.deepSeekID {
+        if providerID == FocalDonutDefaults.deepSeekID, Self.hasDeveloperSignature {
             try? legacyVault.deleteSecret(for: FocalDonutDefaults.legacyDeepSeekAccount)
         }
         await refreshConfiguredProviders()
@@ -164,11 +188,13 @@ public final class FocalDonutStore: ObservableObject {
     }
 
     private func bootstrapSecrets() async {
-        let currentDeepSeek = await vault.getSecret(for: FocalDonutDefaults.deepSeekID).secret
-        if (currentDeepSeek?.isEmpty ?? true),
-           let legacy = try? legacyVault.loadSecret(for: FocalDonutDefaults.legacyDeepSeekAccount),
-           !legacy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            _ = try? await vault.setSecret(legacy.trimmingCharacters(in: .whitespacesAndNewlines), for: FocalDonutDefaults.deepSeekID)
+        if Self.hasDeveloperSignature {
+            let currentDeepSeek = await vault.getSecret(for: FocalDonutDefaults.deepSeekID).secret
+            if (currentDeepSeek?.isEmpty ?? true),
+               let legacy = try? legacyVault.loadSecret(for: FocalDonutDefaults.legacyDeepSeekAccount),
+               !legacy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                _ = try? await vault.setSecret(legacy.trimmingCharacters(in: .whitespacesAndNewlines), for: FocalDonutDefaults.deepSeekID)
+            }
         }
         await refreshConfiguredProviders()
     }

@@ -2,6 +2,7 @@
 import AppKit
 import Carbon
 import Foundation
+import os
 
 /// Global mouse-up selection and clipboard-copy detector that surfaces a lightweight
 /// clip popover whenever text is highlighted or copied in another macOS application.
@@ -15,10 +16,13 @@ final class DesktopClipSelectionMonitor {
 
     var isEnabled: Bool {
         didSet {
+            let enabled = isEnabled
+            isEnabledState.withLock { $0 = enabled }
             if !isEnabled {
                 cancelAndClear()
             } else {
                 acknowledgePasteboardChange()
+                refreshEventMonitors()
             }
         }
     }
@@ -27,6 +31,9 @@ final class DesktopClipSelectionMonitor {
     var onSelectionDetected: ((NSPoint, DesktopClipTriggerKind) -> Void)?
     var onSelectionCleared: (() -> Void)?
 
+    private let isEnabledState = OSAllocatedUnfairLock(initialState: true)
+    private let dismissActiveState = OSAllocatedUnfairLock(initialState: false)
+    private var isStarted = false
     private var mouseUpMonitor: Any?
     private var dismissMonitor: Any?
     private var workspaceObserver: NSObjectProtocol?
@@ -41,37 +48,14 @@ final class DesktopClipSelectionMonitor {
 
     init(isEnabled: Bool = true) {
         self.isEnabled = isEnabled
+        self.isEnabledState.withLock { $0 = isEnabled }
     }
 
     func start() {
-        guard mouseUpMonitor == nil else { return }
+        guard !isStarted else { return }
+        isStarted = true
         acknowledgePasteboardChange()
-
-        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.scheduleCheck()
-            }
-        }
-
-        dismissMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
-        ) { [weak self] event in
-            let isCopyShortcut = event.type == .keyDown
-                && event.keyCode == UInt16(kVK_ANSI_C)
-                && event.modifierFlags.intersection([.command, .option, .control]) == .command
-            let isKeyDown = event.type == .keyDown
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if isCopyShortcut {
-                    return
-                }
-                if isKeyDown, let shownAt = self.lastClipboardPopoverAt,
-                   Date().timeIntervalSince(shownAt) < 0.35 {
-                    return
-                }
-                self.cancelAndClear()
-            }
-        }
+        refreshEventMonitors()
 
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -92,10 +76,63 @@ final class DesktopClipSelectionMonitor {
         pasteboardTimer = timer
     }
 
+    /// Registers global mouse/key monitors only when Accessibility permission is granted,
+    /// avoiding `com.apple.universalaccessAuthWarn` on unprivileged launches.
+    func refreshEventMonitors() {
+        guard isStarted else { return }
+        guard DesktopClipAXReader.hasAccessibilityPermission(prompt: false) else {
+            removeEventMonitors()
+            return
+        }
+        if mouseUpMonitor == nil {
+            let enabledState = isEnabledState
+            mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+                guard enabledState.withLock({ $0 }) else { return }
+                Task { @MainActor [weak self] in
+                    self?.scheduleCheck()
+                }
+            }
+        }
+        if dismissMonitor == nil {
+            let dismissState = dismissActiveState
+            dismissMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
+            ) { [weak self] event in
+                guard dismissState.withLock({ $0 }) else { return }
+                let isCopyShortcut = event.type == .keyDown
+                    && event.keyCode == UInt16(kVK_ANSI_C)
+                    && event.modifierFlags.intersection([.command, .option, .control]) == .command
+                if isCopyShortcut { return }
+                let isKeyDown = event.type == .keyDown
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if isKeyDown, let shownAt = self.lastClipboardPopoverAt,
+                       Date().timeIntervalSince(shownAt) < 0.35 {
+                        return
+                    }
+                    self.cancelAndClear()
+                }
+            }
+        }
+    }
+
+    func setDismissMonitoringActive(_ active: Bool) {
+        dismissActiveState.withLock { $0 = active }
+    }
+
     func stop() {
+        isStarted = false
         cancelAndClear()
         pasteboardTimer?.invalidate()
         pasteboardTimer = nil
+        removeEventMonitors()
+        if let workspaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
+            self.workspaceObserver = nil
+        }
+    }
+
+    private func removeEventMonitors() {
         if let mouseUpMonitor {
             NSEvent.removeMonitor(mouseUpMonitor)
             self.mouseUpMonitor = nil
@@ -103,10 +140,6 @@ final class DesktopClipSelectionMonitor {
         if let dismissMonitor {
             NSEvent.removeMonitor(dismissMonitor)
             self.dismissMonitor = nil
-        }
-        if let workspaceObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
-            self.workspaceObserver = nil
         }
     }
 
@@ -121,6 +154,7 @@ final class DesktopClipSelectionMonitor {
         debounceTask?.cancel()
         debounceTask = nil
         lastClipboardPopoverAt = nil
+        dismissActiveState.withLock { $0 = false }
         onSelectionCleared?()
     }
 
@@ -146,6 +180,7 @@ final class DesktopClipSelectionMonitor {
         debounceTask?.cancel()
         debounceTask = nil
         lastClipboardPopoverAt = Date()
+        dismissActiveState.withLock { $0 = true }
         onSelectionDetected?(NSEvent.mouseLocation, .clipboardPopover)
     }
 
@@ -187,8 +222,10 @@ final class DesktopClipSelectionMonitor {
                   self.shouldSuppressPopover?() != true else { return }
             if hasSelection {
                 self.lastClipboardPopoverAt = nil
+                self.dismissActiveState.withLock { $0 = true }
                 self.onSelectionDetected?(mouseLocation, .selectionPopover)
             } else if self.lastClipboardPopoverAt == nil {
+                self.dismissActiveState.withLock { $0 = false }
                 self.onSelectionCleared?()
             }
         }

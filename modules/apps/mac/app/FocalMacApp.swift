@@ -38,10 +38,13 @@ private final class FocalMacNotificationDelegate: NSObject, UNUserNotificationCe
 
 private final class FocalMacAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var launchHandler: (() -> Void)?
+    @MainActor private var didRunLaunchHandler = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
         Task { @MainActor in
+            guard !self.didRunLaunchHandler else { return }
+            self.didRunLaunchHandler = true
             Self.launchHandler?()
         }
     }
@@ -177,8 +180,6 @@ struct FocalMacApp: App {
     private func bootstrapWave4IfNeeded() async {
         guard !didBootstrapWave4 else { return }
         didBootstrapWave4 = true
-        launchAtLogin.bootstrapDefaultIfNeeded()
-        desktopClip.start()
         await coordinator.bindSpaceRegistry(spaceRegistry)
         await coordinator.bootstrapVaults()
         #if canImport(UserNotifications)
