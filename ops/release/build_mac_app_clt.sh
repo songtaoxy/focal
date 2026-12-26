@@ -28,19 +28,38 @@ APP_DIR="${REPO_ROOT}/ops/.generated/FocalMac.app"
 APP_MACOS_DIR="${APP_DIR}/Contents/MacOS"
 APP_BIN="${APP_MACOS_DIR}/FocalMac"
 
-if [ -z "${DONUT_ROOT:-}" ]; then
-  if [ -d "${REPO_ROOT}/../donut/modules" ]; then
-    DONUT_ROOT="$(cd "${REPO_ROOT}/../donut" && pwd)"
-  elif [ -d "${REPO_ROOT}/../../../donut/modules" ]; then
-    DONUT_ROOT="$(cd "${REPO_ROOT}/../../../donut" && pwd)"
+resolve_sibling_repo() {
+  local name="$1"
+  local var_val="$2"
+  local upper_name
+  upper_name="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
+  if [ -n "$var_val" ]; then
+    if [ ! -f "${var_val}/Package.swift" ]; then
+      echo "Error: ${name} repository missing Package.swift at ${var_val}." >&2
+      exit 1
+    fi
+    (cd "$var_val" && pwd)
+    return 0
+  fi
+  if [ -f "${REPO_ROOT}/../${name}/Package.swift" ]; then
+    (cd "${REPO_ROOT}/../${name}" && pwd)
+  elif [ -f "${REPO_ROOT}/../../../${name}/Package.swift" ]; then
+    (cd "${REPO_ROOT}/../../../${name}" && pwd)
   else
-    echo "Error: Donut repository not found. Set DONUT_ROOT=/path/to/donut." >&2
+    echo "Error: ${name} repository not found. Set ${upper_name}_ROOT=/path/to/${name}." >&2
     exit 1
   fi
-fi
+}
+
+DONUT_ROOT="$(resolve_sibling_repo donut "${DONUT_ROOT:-}")"
+MTABLE_ROOT="$(resolve_sibling_repo mtable "${MTABLE_ROOT:-}")"
+VELLUM_ROOT="$(resolve_sibling_repo vellum "${VELLUM_ROOT:-}")"
 
 rm -rf "$BUILD_ROOT" "$APP_DIR"
 mkdir -p "$MODULES_OUT" "$APP_MACOS_DIR"
+ln -sfn "$DONUT_ROOT" "${REPO_ROOT}/ops/.generated/DonutPkg"
+ln -sfn "$MTABLE_ROOT" "${REPO_ROOT}/ops/.generated/MTablePkg"
+ln -sfn "$VELLUM_ROOT" "${REPO_ROOT}/ops/.generated/VellumPkg"
 
 collect_swift_sources() {
   local dir="$1"
@@ -49,6 +68,8 @@ collect_swift_sources() {
 
 CORE_SOURCES=()
 while IFS= read -r line; do CORE_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/core")
+BRIDGE_SOURCES=()
+while IFS= read -r line; do BRIDGE_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/bridge")
 DESIGN_SOURCES=()
 while IFS= read -r line; do DESIGN_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/design")
 DONUT_RUNTIME_SOURCES=()
@@ -59,12 +80,30 @@ DONUT_UI_SOURCES=()
 while IFS= read -r line; do DONUT_UI_SOURCES+=("$line"); done < <(collect_swift_sources "${DONUT_ROOT}/modules/ui/components/src")
 DONUT_KIT_SOURCES=()
 while IFS= read -r line; do DONUT_KIT_SOURCES+=("$line"); done < <(collect_swift_sources "${DONUT_ROOT}/modules/ui/kit/src")
+MTABLE_KERNEL_SOURCES=()
+while IFS= read -r line; do MTABLE_KERNEL_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/core/kernel/src")
+MTABLE_LAYOUT_SOURCES=()
+while IFS= read -r line; do MTABLE_LAYOUT_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/layout/src")
+MTABLE_SURFACE_SOURCES=()
+while IFS= read -r line; do MTABLE_SURFACE_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/surface/src")
+MTABLE_WORKBENCH_SOURCES=()
+while IFS= read -r line; do MTABLE_WORKBENCH_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/workbench/src")
+MTABLE_MAC_WORKBENCH_SOURCES=()
+while IFS= read -r line; do MTABLE_MAC_WORKBENCH_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/mac-workbench/src")
+MTABLE_FORM_UI_SOURCES=()
+while IFS= read -r line; do MTABLE_FORM_UI_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/form-ui/src")
+VELLUM_KERNEL_SOURCES=()
+while IFS= read -r line; do VELLUM_KERNEL_SOURCES+=("$line"); done < <(collect_swift_sources "${VELLUM_ROOT}/modules/core/kernel/src")
+VELLUM_DESIGN_SOURCES=()
+while IFS= read -r line; do VELLUM_DESIGN_SOURCES+=("$line"); done < <(collect_swift_sources "${VELLUM_ROOT}/modules/core/design/src")
+VELLUM_LITE_SOURCES=()
+while IFS= read -r line; do VELLUM_LITE_SOURCES+=("$line"); done < <(collect_swift_sources "${VELLUM_ROOT}/modules/editor/lite/src")
 APP_SOURCES=()
 while IFS= read -r line; do APP_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/apps/shared")
 while IFS= read -r line; do APP_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/apps/mac")
 
-if [ "${#CORE_SOURCES[@]}" -eq 0 ] || [ "${#DESIGN_SOURCES[@]}" -eq 0 ] || [ "${#APP_SOURCES[@]}" -eq 0 ] || [ "${#DONUT_KIT_SOURCES[@]}" -eq 0 ]; then
-  echo "Error: missing Swift source files under modules/{core,design,apps} or DonutKit." >&2
+if [ "${#CORE_SOURCES[@]}" -eq 0 ] || [ "${#BRIDGE_SOURCES[@]}" -eq 0 ] || [ "${#DESIGN_SOURCES[@]}" -eq 0 ] || [ "${#APP_SOURCES[@]}" -eq 0 ] || [ "${#DONUT_KIT_SOURCES[@]}" -eq 0 ] || [ "${#MTABLE_KERNEL_SOURCES[@]}" -eq 0 ] || [ "${#VELLUM_LITE_SOURCES[@]}" -eq 0 ]; then
+  echo "Error: missing Swift source files under modules/{core,bridge,design,apps}, DonutKit, MTableKit, or VellumLite." >&2
   exit 1
 fi
 
@@ -76,7 +115,7 @@ COMMON_FLAGS=(
   "${SWIFT_OPT_FLAGS[@]}"
 )
 
-echo "[1/5] Building DonutKit static modules (${CONFIG}, ${TARGET})..."
+echo "[1/7] Building DonutKit static modules (${CONFIG}, ${TARGET})..."
 swiftc "${COMMON_FLAGS[@]}" -parse-as-library -emit-library -static \
   -module-name DonutRuntime -emit-module -emit-module-path "${MODULES_OUT}/DonutRuntime.swiftmodule" \
   -o "${BUILD_ROOT}/libDonutRuntime.a" "${DONUT_RUNTIME_SOURCES[@]}"
@@ -90,7 +129,38 @@ swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -s
   -module-name DonutKit -emit-module -emit-module-path "${MODULES_OUT}/DonutKit.swiftmodule" \
   -o "${BUILD_ROOT}/libDonutKit.a" "${DONUT_KIT_SOURCES[@]}"
 
-echo "[2/5] Building FocalCore (${CONFIG}, ${TARGET})..."
+echo "[2/7] Building MTableKit static modules (${CONFIG}, ${TARGET})..."
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -emit-library -static \
+  -module-name MTableKernel -emit-module -emit-module-path "${MODULES_OUT}/MTableKernel.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableKernel.a" "${MTABLE_KERNEL_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTableLayout -emit-module -emit-module-path "${MODULES_OUT}/MTableLayout.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableLayout.a" "${MTABLE_LAYOUT_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTableSurface -emit-module -emit-module-path "${MODULES_OUT}/MTableSurface.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableSurface.a" "${MTABLE_SURFACE_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTableWorkbench -emit-module -emit-module-path "${MODULES_OUT}/MTableWorkbench.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableWorkbench.a" "${MTABLE_WORKBENCH_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTableMacWorkbench -emit-module -emit-module-path "${MODULES_OUT}/MTableMacWorkbench.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableMacWorkbench.a" "${MTABLE_MAC_WORKBENCH_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTableFormUI -emit-module -emit-module-path "${MODULES_OUT}/MTableFormUI.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableFormUI.a" "${MTABLE_FORM_UI_SOURCES[@]}"
+
+echo "[3/7] Building VellumLite static modules (${CONFIG}, ${TARGET})..."
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -emit-library -static \
+  -module-name VellumKernel -emit-module -emit-module-path "${MODULES_OUT}/VellumKernel.swiftmodule" \
+  -o "${BUILD_ROOT}/libVellumKernel.a" "${VELLUM_KERNEL_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name VellumDesign -emit-module -emit-module-path "${MODULES_OUT}/VellumDesign.swiftmodule" \
+  -o "${BUILD_ROOT}/libVellumDesign.a" "${VELLUM_DESIGN_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name VellumLite -emit-module -emit-module-path "${MODULES_OUT}/VellumLite.swiftmodule" \
+  -o "${BUILD_ROOT}/libVellumLite.a" "${VELLUM_LITE_SOURCES[@]}"
+
+echo "[4/7] Building FocalCore (${CONFIG}, ${TARGET})..."
 swiftc \
   "${COMMON_FLAGS[@]}" \
   -parse-as-library \
@@ -101,7 +171,17 @@ swiftc \
   -o "${BUILD_ROOT}/libFocalCore.a" \
   "${CORE_SOURCES[@]}"
 
-echo "[3/5] Building FocalDesign (${CONFIG}, ${TARGET})..."
+echo "[5/7] Building FocalVaultBridge & FocalDesign (${CONFIG}, ${TARGET})..."
+swiftc \
+  "${COMMON_FLAGS[@]}" \
+  -parse-as-library \
+  -I "$MODULES_OUT" \
+  -emit-library -static \
+  -module-name FocalVaultBridge \
+  -emit-module \
+  -emit-module-path "${MODULES_OUT}/FocalVaultBridge.swiftmodule" \
+  -o "${BUILD_ROOT}/libFocalVaultBridge.a" \
+  "${BRIDGE_SOURCES[@]}"
 swiftc \
   "${COMMON_FLAGS[@]}" \
   -parse-as-library \
@@ -113,24 +193,50 @@ swiftc \
   -o "${BUILD_ROOT}/libFocalDesign.a" \
   "${DESIGN_SOURCES[@]}"
 
-echo "[4/5] Linking FocalMac executable..."
+echo "[6/7] Building & linking FocalMac executable..."
 swiftc \
   "${COMMON_FLAGS[@]}" \
   -parse-as-library \
   -I "$MODULES_OUT" \
+  -emit-library -static \
   -module-name FocalMac \
+  -emit-module \
+  -emit-module-path "${MODULES_OUT}/FocalMac.swiftmodule" \
+  -o "${BUILD_ROOT}/libFocalMac.a" \
+  "${APP_SOURCES[@]}"
+LINK_AST_FLAGS=()
+if [ "$CONFIG" = "debug" ]; then
+  LINK_AST_FLAGS=(-Xlinker -add_ast_path -Xlinker "${MODULES_OUT}/FocalMac.swiftmodule")
+fi
+swiftc \
+  -swift-version 6 \
+  -sdk "$SDK_PATH" \
+  -target "$TARGET" \
+  "${SWIFT_OPT_FLAGS[@]}" \
   -o "${BUILD_ROOT}/FocalMac" \
-  "${APP_SOURCES[@]}" \
+  "${LINK_AST_FLAGS[@]}" \
+  -Xlinker -force_load -Xlinker "${BUILD_ROOT}/libFocalMac.a" \
   "${BUILD_ROOT}/libDonutKit.a" \
   "${BUILD_ROOT}/libDonutUI.a" \
   "${BUILD_ROOT}/libDonutContext.a" \
   "${BUILD_ROOT}/libDonutRuntime.a" \
+  "${BUILD_ROOT}/libFocalVaultBridge.a" \
+  "${BUILD_ROOT}/libMTableFormUI.a" \
+  "${BUILD_ROOT}/libMTableMacWorkbench.a" \
+  "${BUILD_ROOT}/libMTableWorkbench.a" \
+  "${BUILD_ROOT}/libMTableSurface.a" \
+  "${BUILD_ROOT}/libMTableLayout.a" \
+  "${BUILD_ROOT}/libMTableKernel.a" \
+  "${BUILD_ROOT}/libVellumLite.a" \
+  "${BUILD_ROOT}/libVellumDesign.a" \
+  "${BUILD_ROOT}/libVellumKernel.a" \
   "${BUILD_ROOT}/libFocalDesign.a" \
-  "${BUILD_ROOT}/libFocalCore.a"
+  "${BUILD_ROOT}/libFocalCore.a" \
+  -lsqlite3
 cp "${BUILD_ROOT}/FocalMac" "$APP_BIN"
 chmod +x "$APP_BIN"
 
-echo "[5/5] Assembling and ad-hoc signing FocalMac.app..."
+echo "[7/7] Assembling and ad-hoc signing FocalMac.app..."
 mkdir -p "${APP_DIR}/Contents/Resources"
 swift "${REPO_ROOT}/ops/release/FocalIcon.swift" "${BUILD_ROOT}/Focal.iconset"
 iconutil -c icns "${BUILD_ROOT}/Focal.iconset" -o "${APP_DIR}/Contents/Resources/Focal.icns"
