@@ -300,7 +300,147 @@ func run() async throws {
     expect(migReport2.importedProjectCount == 0 && migReport2.skippedExistingProjectCount == 2, "project import not idempotent: \(migReport2)")
     expect(migReport2.healedTaskIDCount == 0 && migReport2.healedProjectIDCount == 0 && migReport2.modifiedMarkdownPaths.isEmpty, "second migration must not modify any .md")
 
-    print("Bridge CLT verification PASSED (tables=3, views=2, columns=21, roundtrip=OK, path=4-step, migration=idempotent).")
+    // 8. P4 bidirectional anti-loop watermark sync coordinator stress & fault-injection tests
+    let syncVault = fm.temporaryDirectory.appendingPathComponent("focal-sync-test-\(UUID().uuidString)")
+    let syncVaultMoved = fm.temporaryDirectory.appendingPathComponent("focal-sync-moved-\(UUID().uuidString)")
+    let syncSidecar = fm.temporaryDirectory.appendingPathComponent("focal-sync-sidecar-\(UUID().uuidString)")
+    defer {
+        try? fm.removeItem(at: syncVault)
+        try? fm.removeItem(at: syncVaultMoved)
+        try? fm.removeItem(at: syncSidecar)
+    }
+    let syncTasksDir = syncVault.appendingPathComponent("tasks", isDirectory: true)
+    try fm.createDirectory(at: syncTasksDir, withIntermediateDirectories: true)
+    let syncPolicy = SidecarLocationPolicy.forHost(
+        appIdentifier: "com.focal.app.sync.test",
+        applicationSupportRootURL: syncSidecar.appendingPathComponent("AppSupport"),
+        cachesRootURL: syncSidecar.appendingPathComponent("Caches")
+    )
+    let fastStorage = StoragePolicyConfig(durabilityMode: .relaxedForBatchOrTesting)
+    let coordinator = try await VaultSyncCoordinator.open(
+        vaultRootURL: syncVault, sidecarPolicy: syncPolicy, storagePolicy: fastStorage
+    )
+
+    let syncID = "TSK20261226150000001-SYNC-001"
+    let syncMDURL = syncTasksDir.appendingPathComponent("alpha.md")
+    let initialBody = "\n# 正文内容\n\n这是**不可被破坏**的正文。\n"
+    let initialHeader = "---\ntask: Y\nschema_v: 3\nid: \(syncID)\ntitle: 同步压测任务\nstatus: todo\npriority: p2\ncustom_keep: \"preserve-me\"\n---\n"
+    try Data((initialHeader + initialBody).utf8).write(to: syncMDURL)
+    let initialBodySHA = VaultSyncWatermarkStore.sha256Hex(of: Data(initialBody.utf8))
+
+    // Initial ingest + watermark check outside `.mtable`
+    let ing0 = try await coordinator.ingestMarkdown(at: syncMDURL)
+    if case .inserted(let rid, _) = ing0 { expect(rid.rawValue == syncID, "unexpected inserted id \(rid)") }
+    else { expect(false, "expected .inserted, got \(ing0)") }
+    let wmDBPath = await coordinator.watermarks.databaseURL.path
+    expect(!wmDBPath.hasPrefix(syncVault.appendingPathComponent("focal.mtable").path),
+           "watermark sqlite must stay outside .mtable")
+
+    // Headless lightweight todo (empty col_source_md -> 0 .md created)
+    let headlessID = try await coordinator.insertLightweightTodo(title: "无文件待办")
+    let headlessRes = try await coordinator.applyMTableEdit(rowID: headlessID, updates: [FocalMTableColumns.status: "done"])
+    expect(headlessRes == .skippedNoSourceFile(rowID: headlessID), "headless todo must skip file write")
+    let mdAfterHeadless = (try? fm.contentsOfDirectory(atPath: syncTasksDir.path)) ?? []
+    expect(mdAfterHeadless == ["alpha.md"], "headless todo must not create any .md file: \(mdAfterHeadless)")
+
+    // 1,000 alternating edits: 500 MTable status/priority updates + 500 .md pure body edits (with echo re-ingest)
+    let syncRowID = RowID(syncID)
+    let statuses = ["todo", "doing", "blocked", "done", "canceled"]
+    for i in 0..<500 {
+        // (a) MTable edit -> YAML header patch -> verify body SHA-256 unchanged & echo re-ingest yields 0 WAL growth
+        let nextStatus = statuses[i % statuses.count]
+        let nextPrio = "p\(i % 4)"
+        let writeRes = try await coordinator.applyMTableEdit(
+            rowID: syncRowID,
+            updates: [FocalMTableColumns.status: nextStatus, FocalMTableColumns.priority: nextPrio]
+        )
+        switch writeRes {
+        case .written, .unchanged: break
+        default: expect(false, "iteration \(i) unexpected write result: \(writeRes)")
+        }
+        let walAfterWrite = await coordinator.walByteSize()
+        let echoRes = try await coordinator.ingestMarkdown(at: syncMDURL)
+        if case .skippedUnchangedYAML = echoRes {} else { expect(false, "iteration \(i) echo not suppressed: \(echoRes)") }
+        let walAfterEcho = await coordinator.walByteSize()
+        expect(walAfterEcho == walAfterWrite, "iteration \(i) echo caused WAL growth: \(walAfterWrite) -> \(walAfterEcho)")
+
+        // (b) Pure Markdown body edit -> verify body preserved & 0 WAL growth on ingest
+        let updatedBody = "\n# 正文第 \(i) 版\n\n保持顶部 YAML 头与未知键不变。\n"
+        let currentRaw = try Data(contentsOf: syncMDURL)
+        let currentText = String(decoding: currentRaw, as: UTF8.self)
+        guard let closeRange = currentText.range(of: "\n---\n") else { expect(false, "missing closing ---"); return }
+        let currentHeader = String(currentText[..<closeRange.upperBound])
+        try Data((currentHeader + updatedBody).utf8).write(to: syncMDURL, options: .atomic)
+        let expectedBodySHA = VaultSyncWatermarkStore.sha256Hex(of: Data(updatedBody.utf8))
+
+        let walBeforeBodyIngest = await coordinator.walByteSize()
+        let bodyIngest = try await coordinator.ingestMarkdown(at: syncMDURL)
+        if case .skippedUnchangedYAML = bodyIngest {} else { expect(false, "body edit should skip YAML ingest: \(bodyIngest)") }
+        let walAfterBodyIngest = await coordinator.walByteSize()
+        expect(walAfterBodyIngest == walBeforeBodyIngest, "pure body edit caused WAL growth: \(walBeforeBodyIngest) -> \(walAfterBodyIngest)")
+
+        // Spot-check body SHA-256 and unknown key retention periodically (and on final iteration)
+        if i == 0 || i == 499 || i % 100 == 0 {
+            let verifyText = try String(contentsOf: syncMDURL, encoding: .utf8)
+            expect(verifyText.contains("custom_keep: \"preserve-me\""), "unknown key dropped at iter \(i)")
+            guard let vClose = verifyText.range(of: "\n---\n") else { expect(false, "missing --- at iter \(i)"); return }
+            let actualBodySHA = VaultSyncWatermarkStore.sha256Hex(of: Data(verifyText[vClose.upperBound...].utf8))
+            expect(actualBodySHA == expectedBodySHA, "body SHA changed at iter \(i)")
+        }
+    }
+    expect(initialBodySHA != "", "initial body SHA captured")
+
+    // Rename & move into subdirectory (same inode + id) -> row preserved, col_source_md updated
+    let nestedDir = syncTasksDir.appendingPathComponent("sub/deep", isDirectory: true)
+    try fm.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+    let movedMDURL = nestedDir.appendingPathComponent("alpha-renamed.md")
+    try fm.moveItem(at: syncMDURL, to: movedMDURL)
+    let moveReport = try await coordinator.ingestMarkdownChanges()
+    expect(moveReport.errors.isEmpty && moveReport.movedCount == 1, "expected 1 move without errors: \(moveReport)")
+    let rowsAfterMove = LegacyPackageReader.snapshotRows(await coordinator.store.snapshot)
+    expect(rowsAfterMove.count == 2, "move must not delete or duplicate rows, got \(rowsAfterMove.count)")
+    let movedRow = rowsAfterMove.first { $0.id == syncRowID }
+    expect(movedRow?.rawCells[FocalMTableColumns.sourceMD] == "tasks/sub/deep/alpha-renamed.md", "col_source_md not healed after move")
+
+    // iCloud `.icloud` placeholder -> dirty_to_md=1 + offline conflict converges to .mtable
+    let cloudID = "TSK20261226150000002-ICLD-001"
+    let cloudFile = syncTasksDir.appendingPathComponent("cloud-task.md")
+    let syncCloudPlaceholder = syncTasksDir.appendingPathComponent(".cloud-task.md.icloud")
+    try Data("---\ntask: Y\nid: \(cloudID)\ntitle: 云端任务\nstatus: todo\n---\n\nCloud body\n".utf8).write(to: cloudFile)
+    _ = try await coordinator.ingestMarkdown(at: cloudFile)
+    try fm.moveItem(at: cloudFile, to: syncCloudPlaceholder)
+    let cloudDeferred = try await coordinator.applyMTableEdit(rowID: RowID(cloudID), updates: [FocalMTableColumns.status: "done"])
+    if case .deferredICloudPlaceholder = cloudDeferred {} else { expect(false, "expected .deferredICloudPlaceholder, got \(cloudDeferred)") }
+    let cloudWM1 = try await coordinator.watermarks.record(forRowID: cloudID)
+    expect(cloudWM1?.dirtyToMD == true, "dirty_to_md must be true for iCloud placeholder")
+
+    // Materialize stale file -> conflict ingest keeps .mtable winner -> flush writes status: done and clears dirty_to_md
+    try fm.moveItem(at: syncCloudPlaceholder, to: cloudFile)
+    // Simulate stale YAML content arriving from another device
+    try Data("---\ntask: Y\nid: \(cloudID)\ntitle: 云端任务\nstatus: doing\n---\n\nCloud body\n".utf8).write(to: cloudFile, options: .atomic)
+    let conflictRes = try await coordinator.ingestMarkdown(at: cloudFile)
+    if case .skippedConflictTableWins = conflictRes {} else { expect(false, "expected table-wins conflict resolution, got \(conflictRes)") }
+    let flushed = try await coordinator.flushPendingToMarkdown()
+    expect(flushed.count == 1, "expected 1 flushed dirty record")
+    let cloudWM2 = try await coordinator.watermarks.record(forRowID: cloudID)
+    expect(cloudWM2?.dirtyToMD == false, "dirty_to_md must clear after flush")
+    let cloudFinal = try String(contentsOf: cloudFile, encoding: .utf8)
+    expect(cloudFinal.contains("status: done"), "flushed cloud file must converge to MTable status: done")
+
+    // Whole-Vault move + cross-machine suffix fallback 100% hit
+    let legacyAbsPath = "/Users/other-mac/old-root/tasks/sub/deep/alpha-renamed.md"
+    _ = try await coordinator.store.appendAndCommit(
+        operation: .updateCell(rowID: syncRowID, columnID: FocalMTableColumns.sourceMD, rawValue: legacyAbsPath)
+    )
+    try fm.moveItem(at: syncVault, to: syncVaultMoved)
+    let movedCoord = try await VaultSyncCoordinator.open(
+        vaultRootURL: syncVaultMoved, sidecarPolicy: syncPolicy, storagePolicy: fastStorage
+    )
+    let healedVaultMove = try await movedCoord.resolveAndHealPath(forRowID: syncRowID)
+    expect(healedVaultMove.matchedStrategy == .crossMachineSuffixFallback, "expected suffix fallback after Vault move, got \(healedVaultMove)")
+    expect(healedVaultMove.pendingCorrectionPath == "tasks/sub/deep/alpha-renamed.md", "expected healed rel path after Vault move")
+
+    print("Bridge CLT verification PASSED (tables=3, views=2, columns=21, roundtrip=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop).")
 }
 
 final class TestOutcome: @unchecked Sendable {
@@ -316,8 +456,8 @@ Task.detached {
     }
     semaphore.signal()
 }
-if semaphore.wait(timeout: .now() + 15) == .timedOut {
-    fputs("FAIL: bridge test timed out after 15s\n", stderr)
+if semaphore.wait(timeout: .now() + 30) == .timedOut {
+    fputs("FAIL: bridge test timed out after 30s\n", stderr)
     exit(1)
 }
 if let error = outcome.error {

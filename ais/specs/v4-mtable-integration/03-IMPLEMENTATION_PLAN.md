@@ -15,7 +15,7 @@
 ```json
 {
   "plan": "4.0",
-  "revision": 4,
+  "revision": 5,
   "frozenAt": "2026-12-26T14:25:00+09:00",
   "stages": {
     "F00": {
@@ -95,9 +95,70 @@
       "rollback": "Revert merge commits 4f88175 and f0a989c in /Users/songtao/githubs/vellum.",
       "reason": "",
       "nextAction": "Consume VellumLite in focal F03/F06/F07."
+    },
+    "F03": {
+      "status": "done",
+      "step": "done",
+      "owner": "focal-v4-r2-f03-f04",
+      "updatedAt": "2026-12-26T15:50:00+08:00",
+      "baseline": {
+        "focal": "main@cbbed2c"
+      },
+      "changed": [
+        "ops/Makefile",
+        "ops/release/build_mac_app_clt.sh",
+        "ops/xcodegen/project.yml",
+        "tools/lint/verify_architecture.py",
+        "ais/schemas/task-frontmatter.schema.json",
+        "modules/bridge/FocalVaultBridgeModule.swift",
+        "modules/bridge/schema/FocalMTableSchemaBootstrap.swift",
+        "modules/bridge/schema/FocalYAMLRowMapper.swift"
+      ],
+      "history": [
+        "P1 merged (80afb60, restored from 42a03ce in cbbed2c): MTABLE_ROOT/VELLUM_ROOT dual-engine CLT+XcodeGen assembly & FocalVaultBridge import gates",
+        "P2 merged (cbbed2c): task-frontmatter.schema.json v3, FocalMTableSchemaBootstrap (3 tables + 2 ViewSpaceCatalog presets), FocalYAMLRowMapper (lossless 21-column round-trip)"
+      ],
+      "evidence": [
+        "python3 tools/lint/verify_architecture.py PASS",
+        "bash ops/release/build_mac_app_clt.sh debug PASS",
+        "bash tools/verify/test_bridge_clt.sh PASS (tables=3, views=2, columns=21, roundtrip=OK)"
+      ],
+      "rollback": "Revert P1/P2 commits (cbbed2c, 80afb60) in /Users/songtao/githubs/focal.",
+      "reason": "",
+      "nextAction": "Consumed by F04."
+    },
+    "F04": {
+      "status": "done",
+      "step": "done",
+      "owner": "focal-v4-r2-f03-f04",
+      "updatedAt": "2026-12-26T15:50:00+08:00",
+      "baseline": {
+        "focal": "main@1fe43ee"
+      },
+      "changed": [
+        "modules/bridge/path/FocalPathResolver.swift",
+        "modules/bridge/migration/V3VaultToMTableMigrator.swift",
+        "modules/bridge/sync/VaultSyncWatermarkStore.swift",
+        "modules/bridge/sync/MDToMTableIngestor.swift",
+        "modules/bridge/sync/MTableToMDWriter.swift",
+        "modules/bridge/sync/VaultSyncCoordinator.swift",
+        "tools/verify/test_bridge_clt.sh"
+      ],
+      "history": [
+        "P3 merged (1fe43ee): FocalPathResolver (4-step chain + O(1) FocalIDPrefixIndex self-heal) & V3VaultToMTableMigrator (non-destructive idempotent import)",
+        "P4 completed: 4-file bidirectional anti-loop watermark sync coordinator (SQLite sidecar outside .mtable, YAML-SHA short-circuit, inode+id move tracking, header-only patch, iCloud dirty_to_md=1 conflict convergence)"
+      ],
+      "evidence": [
+        "python3 tools/lint/verify_architecture.py PASS",
+        "bash ops/release/build_mac_app_clt.sh debug PASS",
+        "bash tools/verify/test_bridge_clt.sh PASS (path=4-step, migration=idempotent, sync=1000-iter-zero-loop)"
+      ],
+      "rollback": "Revert P3/P4 commits in /Users/songtao/githubs/focal; freeze MTableToMDWriter and retain dirty_to_md queue.",
+      "reason": "",
+      "nextAction": "Proceed with F05.A macOS desktop grid replacement in /Users/songtao/githubs/focal."
     }
   },
-  "next": "F03.A"
+  "next": "F05.A"
 }
 ```
 
