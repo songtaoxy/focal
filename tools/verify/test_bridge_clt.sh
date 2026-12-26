@@ -20,14 +20,14 @@ import FocalCore
 import MTableKernel
 import FocalVaultBridge
 
-func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
-    if !condition() {
+func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) rethrows {
+    if !(try condition()) {
         fputs("FAIL: \(message)\n", stderr)
         exit(1)
     }
 }
 
-func run() throws {
+func run() async throws {
     let fm = FileManager.default
     let repoRoot = URL(fileURLWithPath: CommandLine.arguments[1])
     let schemaURL = repoRoot.appendingPathComponent("ais/schemas/task-frontmatter.schema.json")
@@ -154,12 +154,173 @@ func run() throws {
     for (k, v) in fullYAML {
         expect(persistedYAML[k] == v, "TSV round-trip mismatch for '\(k)': expected '\(v)', got '\(persistedYAML[k] ?? "nil")'")
     }
-    print("Bridge CLT verification PASSED (tables=3, views=2, columns=21, roundtrip=OK).")
+
+    // 6. FocalPathResolver four-step chain (absolute, ~, relative, cross-machine, escape, ID self-heal, .icloud)
+    let pathVault = fm.temporaryDirectory.appendingPathComponent("focal-path-vault-\(UUID().uuidString)")
+    let fakeHome = fm.temporaryDirectory.appendingPathComponent("focal-fake-home-\(UUID().uuidString)")
+    let outsideDir = fm.temporaryDirectory.appendingPathComponent("focal-outside-\(UUID().uuidString)")
+    defer {
+        try? fm.removeItem(at: pathVault)
+        try? fm.removeItem(at: fakeHome)
+        try? fm.removeItem(at: outsideDir)
+    }
+    try fm.createDirectory(at: pathVault.appendingPathComponent("tasks"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: pathVault.appendingPathComponent("archive"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: fakeHome.appendingPathComponent("docs"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+
+    let taskFile = pathVault.appendingPathComponent("tasks/hello.md")
+    try Data("# hi\n".utf8).write(to: taskFile)
+    let homeFile = fakeHome.appendingPathComponent("docs/ref.md")
+    try Data("# ref\n".utf8).write(to: homeFile)
+    let secretFile = outsideDir.appendingPathComponent("secret.md")
+    try Data("top-secret".utf8).write(to: secretFile)
+    let symlinkEscape = pathVault.appendingPathComponent("tasks/link-out.md")
+    try fm.createSymbolicLink(at: symlinkEscape, withDestinationURL: secretFile)
+
+    let rAbs = FocalPathResolver.resolve(taskFile.path, vaultRootURL: pathVault)
+    expect(rAbs.matchedStrategy == .absolute && rAbs.pendingCorrectionPath == nil, "Step 1 absolute path failed: \(rAbs)")
+
+    let rTilde = FocalPathResolver.resolve("~/docs/ref.md", vaultRootURL: pathVault, homeDirectoryProvider: { fakeHome.path })
+    expect(rTilde.matchedStrategy == .absolute && rTilde.resolvedURL?.standardizedFileURL.path == homeFile.standardizedFileURL.path, "Step 1 ~ expansion failed: \(rTilde)")
+
+    let rRel = FocalPathResolver.resolve("./tasks/hello.md", vaultRootURL: pathVault)
+    expect(rRel.matchedStrategy == .relative && rRel.resolvedURL?.standardizedFileURL.path == taskFile.standardizedFileURL.path, "Step 2a relative path failed: \(rRel)")
+
+    let rCross = FocalPathResolver.resolve("/Users/other-machine/OldVault/tasks/hello.md", vaultRootURL: pathVault)
+    expect(rCross.matchedStrategy == .crossMachineSuffixFallback && rCross.pendingCorrectionPath == "tasks/hello.md", "Step 2b cross-machine suffix failed: \(rCross)")
+
+    let rEscape1 = FocalPathResolver.resolve("../secret.md", vaultRootURL: pathVault)
+    let rEscape2 = FocalPathResolver.resolve("tasks/../../secret.md", vaultRootURL: pathVault)
+    let rEscapeSym = FocalPathResolver.resolve("tasks/link-out.md", vaultRootURL: pathVault)
+    if case .rejectedPathEscape = rEscape1 {} else { expect(false, "expected .. escape rejection, got \(rEscape1)") }
+    if case .rejectedPathEscape = rEscape2 {} else { expect(false, "expected nested .. escape rejection, got \(rEscape2)") }
+    if case .rejectedPathEscape = rEscapeSym {} else { expect(false, "expected symlink escape rejection, got \(rEscapeSym)") }
+
+    // Step 3: uniqueID & legacy 6-char Crockford prefix self-heal (O(1) memory index)
+    let movedUniqueID = "TSK20261226150000001-MAC1-007"
+    let movedFile = pathVault.appendingPathComponent("archive/\(movedUniqueID)_renamed.md")
+    try Data("# moved\n".utf8).write(to: movedFile)
+    let movedLegacyID = "k9m2p7"
+    let movedLegacyFile = pathVault.appendingPathComponent("archive/\(movedLegacyID)-legacy.md")
+    try Data("# legacy moved\n".utf8).write(to: movedLegacyFile)
+
+    let prefixIndex = FocalIDPrefixIndex.build(vaultRootURL: pathVault)
+    expect(prefixIndex.count == 2, "expected 2 indexed IDs, got \(prefixIndex.count)")
+    let rHealed = FocalPathResolver.resolve("tasks/\(movedUniqueID)_old.md", recordID: movedUniqueID, vaultRootURL: pathVault, idIndex: prefixIndex)
+    expect(rHealed.matchedStrategy == .idPrefixSelfHeal && rHealed.pendingCorrectionPath == "archive/\(movedUniqueID)_renamed.md", "Step 3 uniqueID self-heal failed: \(rHealed)")
+    let rLegacyHealed = FocalPathResolver.resolve("tasks/\(movedLegacyID)_before.md", vaultRootURL: pathVault, idIndex: prefixIndex)
+    expect(rLegacyHealed.matchedStrategy == .idPrefixSelfHeal && rLegacyHealed.pendingCorrectionPath == "archive/\(movedLegacyID)-legacy.md", "Step 3 legacy ID self-heal failed: \(rLegacyHealed)")
+
+    // Ensure Step 3 ignores out-of-vault URLs registered in the index
+    let evilID = "TSK20261226150000002-MAC1-008"
+    prefixIndex.register(id: evilID, url: secretFile)
+    let rEvil = FocalPathResolver.resolve("tasks/\(evilID)_x.md", recordID: evilID, vaultRootURL: pathVault, idIndex: prefixIndex)
+    if case .missing = rEvil {} else { expect(false, "Step 3 must ignore outside-vault index entry, got \(rEvil)") }
+
+    // Step 4: .icloud placeholder detection triggers callback and never silently creates empty file
+    let cloudExpected = pathVault.appendingPathComponent("tasks/cloud-note.md")
+    let cloudPlaceholder = pathVault.appendingPathComponent("tasks/.cloud-note.md.icloud")
+    try Data("stub".utf8).write(to: cloudPlaceholder)
+    var triggeredPlaceholders: [URL] = []
+    let rCloud = FocalPathResolver.resolve("tasks/cloud-note.md", vaultRootURL: pathVault, idIndex: prefixIndex, triggerICloudDownload: true) { triggeredPlaceholders.append($0) }
+    expect(rCloud.isICloudDownloading && triggeredPlaceholders.count == 1 && triggeredPlaceholders[0].lastPathComponent == ".cloud-note.md.icloud", "Step 4 iCloud probe failed: \(rCloud)")
+    expect(!fm.fileExists(atPath: cloudExpected.path), "Step 4 must never create an empty placeholder target file")
+
+    let missingExpected = pathVault.appendingPathComponent("tasks/never-existed.md")
+    let rMissing = FocalPathResolver.resolve("tasks/never-existed.md", vaultRootURL: pathVault, idIndex: prefixIndex)
+    if case .missing = rMissing {} else { expect(false, "expected .missing, got \(rMissing)") }
+    expect(!fm.fileExists(atPath: missingExpected.path), "missing file must never be silently created")
+
+    // 7. V3VaultToMTableMigrator lossless & idempotent import
+    let migVault = fm.temporaryDirectory.appendingPathComponent("focal-mig-vault-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: migVault) }
+    try fm.createDirectory(at: migVault.appendingPathComponent("projects/alpha"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: migVault.appendingPathComponent("projects/beta"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: migVault.appendingPathComponent("inbox"), withIntermediateDirectories: true)
+
+    let projAlphaBytes = Data("---\nid: prj001\ntitle: Alpha Project\nstatus: active\n---\n\nAlpha body stays untouched.\n".utf8)
+    let projAlphaURL = migVault.appendingPathComponent("projects/alpha/focal_project.md")
+    try projAlphaBytes.write(to: projAlphaURL)
+
+    let projBetaBytes = Data("---\ntitle: Beta Project\nstatus: active\n---\n\nBeta body verbatim.\n".utf8)
+    let projBetaURL = migVault.appendingPathComponent("projects/beta/focal_project.md")
+    try projBetaBytes.write(to: projBetaURL)
+
+    let taskLegacyBytes = Data("---\ntask: Y\nid: ab3k9m\ntitle: Legacy Task\nstatus: todo\nkeep_me: \"raw:value\"\n---\n\nBody exact bytes.\n".utf8)
+    let taskLegacyURL = migVault.appendingPathComponent("inbox/legacy-task.md")
+    try taskLegacyBytes.write(to: taskLegacyURL)
+
+    let taskNoIDBytes = Data("---\ntask: Y\ntitle: Missing ID Task\npriority: p1\nunknown_key: preserve-me\n---\n\nDo not alter body!\n".utf8)
+    let taskNoIDURL = migVault.appendingPathComponent("inbox/no-id-task.md")
+    try taskNoIDBytes.write(to: taskNoIDURL)
+
+    let clipNoIDBytes = Data("---\nclip: Y\ntitle: Saved Article\nurl: https://example.com/a\n---\n\nClipped body.\n".utf8)
+    let clipNoIDURL = migVault.appendingPathComponent("inbox/clip.md")
+    try clipNoIDBytes.write(to: clipNoIDURL)
+
+    let plainBytes = Data("# Plain Note\n\nJust markdown, no frontmatter.\n".utf8)
+    let plainURL = migVault.appendingPathComponent("inbox/plain.md")
+    try plainBytes.write(to: plainURL)
+
+    let migReport1 = try await V3VaultToMTableMigrator.migrate(vaultRootURL: migVault, sidecarPolicy: sidecarPolicy)
+    expect(migReport1.errors.isEmpty, "migration errors: \(migReport1.errors)")
+    expect(migReport1.scannedMarkdownCount == 6, "expected 6 markdown files, got \(migReport1.scannedMarkdownCount)")
+    expect(migReport1.skippedPlainNoteCount == 1, "expected 1 plain note skipped, got \(migReport1.skippedPlainNoteCount)")
+    expect(migReport1.importedTaskCount == 3, "expected 3 imported tasks/clips, got \(migReport1.importedTaskCount)")
+    expect(migReport1.importedProjectCount == 2, "expected 2 imported projects, got \(migReport1.importedProjectCount)")
+    expect(migReport1.healedTaskIDCount == 2, "expected 2 healed task/clip IDs, got \(migReport1.healedTaskIDCount)")
+    expect(migReport1.healedProjectIDCount == 1, "expected 1 healed project ID, got \(migReport1.healedProjectIDCount)")
+
+    // Verify zero tampering for plain note and files with existing 6-char Crockford ID
+    try expect(Data(contentsOf: projAlphaURL) == projAlphaBytes, "existing project ID file must be byte-identical")
+    try expect(Data(contentsOf: taskLegacyURL) == taskLegacyBytes, "existing task ID file must be byte-identical")
+    try expect(Data(contentsOf: plainURL) == plainBytes, "plain note must be byte-identical")
+    expect(!migReport1.modifiedMarkdownPaths.contains("inbox/legacy-task.md"), "legacy task must not appear in modifiedMarkdownPaths")
+    expect(!migReport1.modifiedMarkdownPaths.contains("projects/alpha/focal_project.md"), "legacy project must not appear in modifiedMarkdownPaths")
+
+    // Verify atomic ID heal preserved body & unknown keys verbatim
+    let healedTaskText = String(decoding: try Data(contentsOf: taskNoIDURL), as: UTF8.self)
+    expect(healedTaskText.contains("id: TSK") && healedTaskText.contains("unknown_key: preserve-me") && healedTaskText.hasSuffix("Do not alter body!\n"), "healed task content corrupted: \(healedTaskText)")
+    let healedProjText = String(decoding: try Data(contentsOf: projBetaURL), as: UTF8.self)
+    expect(healedProjText.contains("id: PRJ") && healedProjText.hasSuffix("Beta body verbatim.\n"), "healed project content corrupted: \(healedProjText)")
+
+    // Verify focal.mtable contents
+    let migPrimary = try LegacyPackageReader.load(at: migReport1.packageURL)
+    expect(migPrimary.snapshot.rowCount == 3, "expected 3 rows in focal.mtable primary, got \(migPrimary.snapshot.rowCount)")
+    let migCatalog = try PackageMultiTableStore.loadCatalog(at: migReport1.packageURL)
+    let migProjEntry = migCatalog.entry(id: FocalMTableIdentifiers.projectsTableID)!
+    let migProjLoaded = try PackageMultiTableStore.loadTable(entry: migProjEntry, in: migReport1.packageURL)
+    expect(migProjLoaded.snapshot.rowCount == 2, "expected 2 rows in tbl_projects, got \(migProjLoaded.snapshot.rowCount)")
+
+    // Re-run migration: strictly idempotent
+    let migReport2 = try await V3VaultToMTableMigrator.migrate(vaultRootURL: migVault, sidecarPolicy: sidecarPolicy)
+    expect(migReport2.errors.isEmpty, "second migration errors: \(migReport2.errors)")
+    expect(migReport2.importedTaskCount == 0 && migReport2.skippedExistingTaskCount == 3, "task import not idempotent: \(migReport2)")
+    expect(migReport2.importedProjectCount == 0 && migReport2.skippedExistingProjectCount == 2, "project import not idempotent: \(migReport2)")
+    expect(migReport2.healedTaskIDCount == 0 && migReport2.healedProjectIDCount == 0 && migReport2.modifiedMarkdownPaths.isEmpty, "second migration must not modify any .md")
+
+    print("Bridge CLT verification PASSED (tables=3, views=2, columns=21, roundtrip=OK, path=4-step, migration=idempotent).")
 }
 
-do {
-    try run()
-} catch {
+final class TestOutcome: @unchecked Sendable {
+    var error: Error?
+}
+let semaphore = DispatchSemaphore(value: 0)
+let outcome = TestOutcome()
+Task.detached {
+    do {
+        try await run()
+    } catch {
+        outcome.error = error
+    }
+    semaphore.signal()
+}
+if semaphore.wait(timeout: .now() + 15) == .timedOut {
+    fputs("FAIL: bridge test timed out after 15s\n", stderr)
+    exit(1)
+}
+if let error = outcome.error {
     fputs("FAIL: uncaught error: \(error)\n", stderr)
     exit(1)
 }
