@@ -16,6 +16,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     case vaultDirectories
     case vaultFilter
     case desktopClip
+    case sourceEditor
     case aiModels
     case donutPanel
 
@@ -25,7 +26,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .system
         case .vaultDirectories, .vaultFilter: return .vault
-        case .desktopClip: return .capture
+        case .desktopClip, .sourceEditor: return .capture
         case .aiModels, .donutPanel: return .intelligence
         }
     }
@@ -36,6 +37,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .vaultDirectories: return "库与目录"
         case .vaultFilter: return "排除与正则"
         case .desktopClip: return "桌面剪藏"
+        case .sourceEditor: return "原文与外部工具"
         case .aiModels: return "AI 模型与助手"
         case .donutPanel: return "甜圈悬浮面板"
         }
@@ -47,6 +49,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .vaultDirectories: return "externaldrive.fill.badge.plus"
         case .vaultFilter: return "line.3.horizontal.decrease.circle.fill"
         case .desktopClip: return "doc.on.clipboard.fill"
+        case .sourceEditor: return "doc.text.magnifyingglass"
         case .aiModels: return "sparkles"
         case .donutPanel: return "macwindow.on.rectangle"
         }
@@ -58,6 +61,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .vaultDirectories: return .teal
         case .vaultFilter: return .orange
         case .desktopClip: return .indigo
+        case .sourceEditor: return .mint
         case .aiModels: return .purple
         case .donutPanel: return .cyan
         }
@@ -82,6 +86,8 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
                 "clip", "desktop", "markdown", "hotkey", "selection", "popover", "accessibility",
                 "folder", "tags", "inbox", "剪藏", "划词", "气泡", "快捷键", "目录", "标签", "收件箱", "辅助功能",
             ]
+        case .sourceEditor:
+            return ["source", "markdown", "md", "vellum", "vellumlite", "obsidian", "prism", "cursor", "external", "editor", "yaml", "原文", "外部工具", "编辑器", "默认应用", "三模"]
         case .aiModels:
             return [
                 "ai", "llm", "model", "donut", "deepseek", "openai", "anthropic", "gemini", "ollama", "mlx",
@@ -195,6 +201,8 @@ struct FocalMacSettingsView: View {
             VaultFilterSettingsPane(coordinator: coordinator)
         case .desktopClip:
             DesktopClipSettingsPane(coordinator: coordinator, desktopClip: desktopClip)
+        case .sourceEditor:
+            SourceEditorSettingsPane(store: .shared)
         case .aiModels:
             FocalDonutSettingsView(store: donutStore)
                 .navigationTitle("AI 模型与助手")
