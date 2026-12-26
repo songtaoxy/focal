@@ -17,6 +17,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     case vaultFilter
     case desktopClip
     case aiModels
+    case donutPanel
 
     var id: String { rawValue }
 
@@ -25,7 +26,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .general: return .system
         case .vaultDirectories, .vaultFilter: return .vault
         case .desktopClip: return .capture
-        case .aiModels: return .intelligence
+        case .aiModels, .donutPanel: return .intelligence
         }
     }
 
@@ -36,6 +37,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .vaultFilter: return "排除与正则"
         case .desktopClip: return "桌面剪藏"
         case .aiModels: return "AI 模型与助手"
+        case .donutPanel: return "甜圈悬浮面板"
         }
     }
 
@@ -46,6 +48,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .vaultFilter: return "line.3.horizontal.decrease.circle.fill"
         case .desktopClip: return "doc.on.clipboard.fill"
         case .aiModels: return "sparkles"
+        case .donutPanel: return "macwindow.on.rectangle"
         }
     }
 
@@ -56,6 +59,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         case .vaultFilter: return .orange
         case .desktopClip: return .indigo
         case .aiModels: return .purple
+        case .donutPanel: return .cyan
         }
     }
 
@@ -82,6 +86,11 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
             return [
                 "ai", "llm", "model", "donut", "deepseek", "openai", "anthropic", "gemini", "ollama", "mlx",
                 "api", "key", "slot", "skill", "privacy", "模型", "助手", "密钥", "槽位", "技能", "隐私",
+            ]
+        case .donutPanel:
+            return [
+                "donut", "panel", "floating", "window", "size", "resize", "default", "preset", "percent", "ratio",
+                "double", "click", "甜圈", "悬浮", "面板", "窗口", "尺寸", "缩放", "默认", "预设", "快捷尺寸", "百分比", "屏幕比例", "双击",
             ]
         }
     }
@@ -189,6 +198,8 @@ struct FocalMacSettingsView: View {
         case .aiModels:
             FocalDonutSettingsView(store: donutStore)
                 .navigationTitle("AI 模型与助手")
+        case .donutPanel:
+            DonutPanelSizeSettingsPane(sizeStore: .shared)
         }
     }
 
