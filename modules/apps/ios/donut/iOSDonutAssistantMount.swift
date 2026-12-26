@@ -127,10 +127,12 @@ private struct iOSDonutAssistantModifier: ViewModifier {
                 privacy: controller.privacy,
                 appearance: effectiveAppearance,
                 presentationMode: .compactSheet,
+                renderMarkdownByDefault: true,
                 skills: store.skills,
                 originalSelection: controller.capturedSelection,
                 isStreaming: controller.isStreaming,
                 isRefreshingModels: store.isRefreshingModels,
+                canRestoreContext: controller.isContextDetached,
                 onSend: { prompt, modelRef, skill in
                     controller.sendPrompt(prompt, modelRef: modelRef, skill: skill, fromOrb: false)
                 },
@@ -139,6 +141,12 @@ private struct iOSDonutAssistantModifier: ViewModifier {
                 },
                 onClearConversation: {
                     controller.clearConversation()
+                },
+                onClearContext: {
+                    controller.detachContext()
+                },
+                onRestoreContext: {
+                    controller.restoreContext(trigger: .drawer)
                 },
                 onApplyProposal: { proposal in
                     controller.applyProposal(proposal)
