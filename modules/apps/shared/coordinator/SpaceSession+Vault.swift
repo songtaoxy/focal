@@ -43,7 +43,7 @@ public extension SpaceSession {
         return try await syncVaultRepository(forceRebuildNegativeCache: prevSig != nextSig)
     }
 
-    /// Scans all mounted directories with `CompiledVaultFilter`, negative mtime cache, and atomic SQLite sync.
+    /// Scans all mounted directories with `CompiledVaultFilter`, negative mtime cache, and atomic `SpaceTaskIndex` sync.
     @discardableResult
     func syncVaultRepository(forceRebuildNegativeCache: Bool = false) async throws -> VaultScanResult {
         guard let vault = activeVault else {
@@ -85,7 +85,7 @@ public extension SpaceSession {
         )
     }
 
-    /// Losslessly promotes a `clip: Y` Markdown record to `task: Y` on disk and updates SQLite immediately.
+    /// Losslessly promotes a `clip: Y` Markdown record to `task: Y` on disk and updates `SpaceTaskIndex` immediately.
     @discardableResult
     func promoteVaultClipToTask(
         _ clip: TaskFileDocument,

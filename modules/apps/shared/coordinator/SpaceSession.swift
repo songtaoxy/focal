@@ -48,7 +48,7 @@ public enum SpaceSessionError: Error, Sendable, Equatable {
     case emptyTaskTitle
 }
 
-/// Actor owning a single workspace's store, codec, view engine, sync transport, watcher, and byte undo.
+/// Actor owning a single workspace's task index, codec, view engine, sync transport, watcher, and byte undo.
 public actor SpaceSession {
     public typealias ChangeHandler = @Sendable (SpaceSessionChangeEvent) async -> Void
 
@@ -56,7 +56,7 @@ public actor SpaceSession {
     public let repoRootURL: URL
     public let syncBusURL: URL
     public let databaseURL: URL
-    public let store: FocalTaskStore
+    public let store: SpaceTaskIndex
     public let codec: FocalCodec
     public let viewSpecLoader: ViewSpecLoader
     public let syncTransport: FileBusSyncTransport
@@ -107,7 +107,7 @@ public actor SpaceSession {
         self.repoRootURL = repoURL
         self.syncBusURL = busURL
         self.databaseURL = resolvedDB
-        self.store = try FocalTaskStore(databaseURL: resolvedDB)
+        self.store = SpaceTaskIndex()
         self.codec = codec
         self.viewSpecLoader = viewSpecLoader
         self.viewSpecs = viewSpecLoader.fallbackPresets
@@ -117,7 +117,7 @@ public actor SpaceSession {
         self.pathCUndo = PathCFileUndoController(repoRootURL: repoURL)
     }
 
-    /// Opens the space fully off `@MainActor`, creating and indexing the SQLite store in background.
+    /// Opens the space fully off `@MainActor`, creating and indexing the derived `SpaceTaskIndex` in background.
     public static func openInBackground(
         space: SpaceDescriptor,
         deviceID: String = "local-device",
@@ -161,7 +161,7 @@ public actor SpaceSession {
         )
     }
 
-    /// Stops filesystem watching and closes the derived SQLite task store.
+    /// Stops filesystem watching and closes the derived `SpaceTaskIndex`.
     public func close() async {
         await watcher.stop()
         await store.close()
@@ -226,7 +226,7 @@ public actor SpaceSession {
         return try await reindexFile(relativePath: validated, fileURL: fileURL, content: content, fileMtime: fileMtime)
     }
 
-    /// Compiles and executes a declarative `ViewSpec` against the derived SQLite store.
+    /// Compiles and executes a declarative `ViewSpec` against the derived `SpaceTaskIndex`.
     public func applyView(_ spec: ViewSpec, includePrivate: Bool? = nil) async throws -> ViewSnapshot {
         let compiled = try ViewQueryCompiler.compile(spec)
         let effectiveQuery = Self.applyingPrivacy(compiled, includePrivate: includePrivate)
@@ -276,7 +276,7 @@ public actor SpaceSession {
         await combinedUndoState(filePath: filePath, scope: scope)
     }
 
-    /// Executes full-text search through SQLite FTS5 with optional privacy filtering.
+    /// Executes full-text search through `SpaceTaskIndex` with optional privacy filtering.
     public func searchFTS(query: String, limit: Int = 50, includePrivate: Bool = true) async throws -> [TaskNode] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
