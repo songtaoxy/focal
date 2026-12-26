@@ -124,12 +124,74 @@ struct FocalMacTableHostView: NSViewRepresentable {
         }
 
         private func wireSurfaceCallbacks() {
-            surfaceView.onMouseDown = { [weak self] event in self?.handleMouseDown(event) }
+            surfaceView.onMouseDown = { [weak self] event in self?.interceptMouseDown(event) }
             surfaceView.onRightMouseDown = { [weak self] event in self?.handleRightClick(event) }
             surfaceView.onKeyDown = { [weak self] event in self?.handleKeyDown(event) ?? false }
             surfaceView.onScroll = { [weak self] event in self?.handleScroll(event) }
             surfaceView.onFileURLDragUpdated = { urls, _ in urls.isEmpty ? [] : .copy }
             surfaceView.onFileURLDrop = { [weak self] urls, point in self?.handleDrop(urls: urls, at: point) ?? false }
+        }
+
+        private func interceptMouseDown(_ event: NSEvent) {
+            let pt = surfaceView.convert(event.locationInWindow, from: nil)
+            guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY),
+                  coord.row >= 1, let rowID = snapshot.rowID(at: coord.row - 1), coord.column < snapshot.schema.columns.count else {
+                handleMouseDown(event); return
+            }
+            let column = snapshot.schema.columns[coord.column]
+            if column.id == FocalMTableColumns.sourceMD, event.clickCount == 1 {
+                handleSourceMDClick(coord: coord, rowID: rowID, column: column); return
+            }
+            if column.typeID == ExtendedFieldTypeID.filePath.fieldTypeID, event.clickCount >= 2 {
+                handleFilePathDoubleClick(coord: coord, rowID: rowID, column: column); return
+            }
+            handleMouseDown(event)
+        }
+
+        private func handleSourceMDClick(coord: CellCoordinate, rowID: RowID, column: ColumnDefinition) {
+            selectCell(coord: coord, rowID: rowID, columnID: column.id)
+            guard let vaultURL = controller.activeVaultRootURL else { return }
+            let existing = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.sourceMD)
+            let uid = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.uid)
+            let bridge = FocalEntityPopoverBridge.shared
+            do {
+                let res = try FocalEntityPopoverBridge.ensureSourceMarkdown(
+                    existingRawPath: existing, uid: uid.isEmpty ? rowID.rawValue : uid,
+                    title: controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.title),
+                    status: controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.status),
+                    vaultRootURL: vaultURL, idIndex: bridge.idIndex(for: vaultURL)
+                )
+                if res.didCreate || res.relativePath != existing {
+                    Task { [weak self] in await self?.controller.setCellValue(rowID: rowID, columnID: FocalMTableColumns.sourceMD, value: res.relativePath) }
+                }
+                let anchor = surfaceView.window
+                let openRes = ExternalEditorLauncher.launch(fileURL: res.url, prefs: bridge.prefs) { url in
+                    bridge.openSourceDrawer(fileURL: url, banner: nil, anchorWindow: anchor)
+                }
+                if openRes.isWarning { bridge.drawerController.setStatus(openRes.message, isWarning: true) }
+            } catch {
+                bridge.drawerController.setStatus(error.localizedDescription, isWarning: true)
+            }
+        }
+
+        private func handleFilePathDoubleClick(coord: CellCoordinate, rowID: RowID, column: ColumnDefinition) {
+            selectCell(coord: coord, rowID: rowID, columnID: column.id)
+            let uid = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.uid)
+            FocalEntityPopoverBridge.shared.presentFilePathPopover(
+                initialRaw: controller.rawValue(rowID: rowID, columnID: column.id),
+                recordID: uid.isEmpty ? rowID.rawValue : uid, vaultRootURL: controller.activeVaultRootURL,
+                relativeTo: screenCellFrame(for: coord), of: surfaceView
+            ) { [weak self] updated in
+                Task { [weak self] in await self?.controller.setCellValue(rowID: rowID, columnID: column.id, value: updated) }
+            }
+        }
+
+        private func selectCell(coord: CellCoordinate, rowID: RowID, columnID: ColumnID) {
+            commitAndEndInlineEdit(save: true)
+            selection = RectangularSelection(single: coord)
+            controller.selectedRowID = rowID
+            controller.selectedColumnID = columnID
+            pushSnapshotAndRender()
         }
 
         private func handleScroll(_ event: NSEvent) {
@@ -142,6 +204,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         private func handleDrop(urls: [URL], at point: CGPoint) -> Bool {
             guard !urls.isEmpty else { return false }
+            FocalEntityPopoverBridge.shared.storeBookmarks(for: urls)
             let hit = geometry.hitTest(viewportX: point.x, viewportY: point.y, scrollX: scrollX, scrollY: scrollY)
             let targetRowID: RowID? = hit.flatMap { $0.row >= 1 ? snapshot.rowID(at: $0.row - 1) : nil }
             Task { [weak self] in await self?.controller.handleFileURLDrop(urls: urls, targetRowID: targetRowID) }

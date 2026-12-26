@@ -15,7 +15,7 @@
 ```json
 {
   "plan": "4.0",
-  "revision": 5,
+  "revision": 6,
   "frozenAt": "2026-12-26T14:25:00+09:00",
   "stages": {
     "F00": {
@@ -155,10 +155,72 @@
       ],
       "rollback": "Revert P3/P4 commits in /Users/songtao/githubs/focal; freeze MTableToMDWriter and retain dirty_to_md queue.",
       "reason": "",
-      "nextAction": "Proceed with F05.A macOS desktop grid replacement in /Users/songtao/githubs/focal."
+      "nextAction": "Consumed by F05/F06."
+    },
+    "F05": {
+      "status": "done",
+      "step": "done",
+      "owner": "focal-v4-r3-f05-f06",
+      "updatedAt": "2026-12-26T16:20:00+08:00",
+      "baseline": {
+        "focal": "main@25031db"
+      },
+      "changed": [
+        "modules/apps/mac/mtable-workspace/FocalMacMTableModels.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacTableHostView.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacTableHostView+Interaction.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacModeSwitcherBar.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacVaultCaptureBridge.swift",
+        "modules/apps/mac/workspace/MacWorkspaceView.swift"
+      ],
+      "history": [
+        "P1 merged (51cbf22): MTableSurfaceView desktop host, dual complexity mode capsule (lightList/projectEng), parent_id folding, and weighted rollup",
+        "P2 merged (b83ee1e): FocalMacVaultCaptureBridge singleton wiring QuickHUD, NewTaskSheet, DesktopClip, and InboxTriage to focal.mtable with 0 empty .md todos"
+      ],
+      "evidence": [
+        "python3 tools/lint/verify_architecture.py PASS",
+        "bash ops/release/build_mac_app_clt.sh debug PASS",
+        "bash tools/verify/test_r3_mac_clt.sh PASS (zero_md=OK, presets=2)"
+      ],
+      "rollback": "Revert R3 P1/P2 commits (51cbf22, b83ee1e) in /Users/songtao/githubs/focal; frozen smart-grid remains untouched.",
+      "reason": "",
+      "nextAction": "Consumed by F06/F07."
+    },
+    "F06": {
+      "status": "done",
+      "step": "done",
+      "owner": "focal-v4-r3-f05-f06",
+      "updatedAt": "2026-12-26T16:20:00+08:00",
+      "baseline": {
+        "focal": "main@25031db"
+      },
+      "changed": [
+        "modules/apps/mac/source-editor/ExternalEditorLauncher.swift",
+        "modules/apps/mac/source-editor/FocalSourceDrawerView.swift",
+        "modules/apps/mac/source-editor/FocalEntityPopoverBridge.swift",
+        "modules/apps/mac/settings/SourceEditorSettingsPane.swift",
+        "modules/apps/mac/settings/FocalMacSettingsView.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacTableHostView.swift",
+        "tools/verify/test_r3_mac_clt.sh"
+      ],
+      "history": [
+        "P3 merged (25031db): ExternalEditorLauncher three-mode open/fallback, FocalSourceDrawerView VellumLite hidden YAML editor, SourceEditorSettingsPane",
+        "P4 completed: FocalEntityPopoverBridge assembling FocalPathResolver + PathBookmarkSidecarStore + ExternalEditorLauncher, col_source_md lazy creation, .filePath double-click popover, Finder drop bookmark write, and test_r3_mac_clt.sh"
+      ],
+      "evidence": [
+        "python3 tools/lint/verify_architecture.py PASS",
+        "bash ops/release/build_mac_app_clt.sh debug PASS",
+        "bash tools/verify/test_bridge_clt.sh PASS",
+        "bash tools/verify/test_r3_mac_clt.sh PASS (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2)"
+      ],
+      "rollback": "Revert R3 P3/P4 commits in /Users/songtao/githubs/focal.",
+      "reason": "",
+      "nextAction": "Proceed with F07.A unified MTableRecordFormView and iOS workspace replacement."
     }
   },
-  "next": "F05.A"
+  "next": "F07.A"
 }
 ```
 
