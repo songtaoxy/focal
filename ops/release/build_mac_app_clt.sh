@@ -92,6 +92,10 @@ MTABLE_MAC_WORKBENCH_SOURCES=()
 while IFS= read -r line; do MTABLE_MAC_WORKBENCH_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/mac-workbench/src")
 MTABLE_FORM_UI_SOURCES=()
 while IFS= read -r line; do MTABLE_FORM_UI_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/editor/form-ui/src")
+MTABLE_AUTOMATION_SOURCES=()
+while IFS= read -r line; do MTABLE_AUTOMATION_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/automation/commands/src")
+MTABLE_PYTHON_SOURCES=()
+while IFS= read -r line; do MTABLE_PYTHON_SOURCES+=("$line"); done < <(collect_swift_sources "${MTABLE_ROOT}/modules/pro/python/src")
 VELLUM_KERNEL_SOURCES=()
 while IFS= read -r line; do VELLUM_KERNEL_SOURCES+=("$line"); done < <(collect_swift_sources "${VELLUM_ROOT}/modules/core/kernel/src")
 VELLUM_DESIGN_SOURCES=()
@@ -102,7 +106,7 @@ APP_SOURCES=()
 while IFS= read -r line; do APP_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/apps/shared")
 while IFS= read -r line; do APP_SOURCES+=("$line"); done < <(collect_swift_sources "${REPO_ROOT}/modules/apps/mac")
 
-if [ "${#CORE_SOURCES[@]}" -eq 0 ] || [ "${#BRIDGE_SOURCES[@]}" -eq 0 ] || [ "${#DESIGN_SOURCES[@]}" -eq 0 ] || [ "${#APP_SOURCES[@]}" -eq 0 ] || [ "${#DONUT_KIT_SOURCES[@]}" -eq 0 ] || [ "${#MTABLE_KERNEL_SOURCES[@]}" -eq 0 ] || [ "${#VELLUM_LITE_SOURCES[@]}" -eq 0 ]; then
+if [ "${#CORE_SOURCES[@]}" -eq 0 ] || [ "${#BRIDGE_SOURCES[@]}" -eq 0 ] || [ "${#DESIGN_SOURCES[@]}" -eq 0 ] || [ "${#APP_SOURCES[@]}" -eq 0 ] || [ "${#DONUT_KIT_SOURCES[@]}" -eq 0 ] || [ "${#MTABLE_KERNEL_SOURCES[@]}" -eq 0 ] || [ "${#MTABLE_AUTOMATION_SOURCES[@]}" -eq 0 ] || [ "${#MTABLE_PYTHON_SOURCES[@]}" -eq 0 ] || [ "${#VELLUM_LITE_SOURCES[@]}" -eq 0 ]; then
   echo "Error: missing Swift source files under modules/{core,bridge,design,apps}, DonutKit, MTableKit, or VellumLite." >&2
   exit 1
 fi
@@ -148,6 +152,12 @@ swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -s
 swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
   -module-name MTableFormUI -emit-module -emit-module-path "${MODULES_OUT}/MTableFormUI.swiftmodule" \
   -o "${BUILD_ROOT}/libMTableFormUI.a" "${MTABLE_FORM_UI_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTableAutomation -emit-module -emit-module-path "${MODULES_OUT}/MTableAutomation.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTableAutomation.a" "${MTABLE_AUTOMATION_SOURCES[@]}"
+swiftc "${COMMON_FLAGS[@]}" -parse-as-library -I "$MODULES_OUT" -emit-library -static \
+  -module-name MTablePython -emit-module -emit-module-path "${MODULES_OUT}/MTablePython.swiftmodule" \
+  -o "${BUILD_ROOT}/libMTablePython.a" "${MTABLE_PYTHON_SOURCES[@]}"
 
 echo "[3/7] Building VellumLite static modules (${CONFIG}, ${TARGET})..."
 swiftc "${COMMON_FLAGS[@]}" -parse-as-library -emit-library -static \
@@ -222,6 +232,8 @@ swiftc \
   "${BUILD_ROOT}/libDonutRuntime.a" \
   "${BUILD_ROOT}/libFocalVaultBridge.a" \
   "${BUILD_ROOT}/libMTableFormUI.a" \
+  "${BUILD_ROOT}/libMTableAutomation.a" \
+  "${BUILD_ROOT}/libMTablePython.a" \
   "${BUILD_ROOT}/libMTableMacWorkbench.a" \
   "${BUILD_ROOT}/libMTableWorkbench.a" \
   "${BUILD_ROOT}/libMTableSurface.a" \
