@@ -12,7 +12,7 @@ enum InboxTriagePathCApplier {
               let anchorID = AnchorID(rawValue: anchorRaw) else {
             return false
         }
-        let validPath = try GitProcessRunner.validateRelativePath(relPath)
+        let validPath = try RelativePathValidator.validate(relPath)
         let candidateFile = repoURL.appendingPathComponent(validPath)
         let isTaskFile = TaskTreeKeys.extractAnchorID(fromFileName: candidateFile.lastPathComponent) != nil
         guard isTaskFile, FileManager.default.fileExists(atPath: candidateFile.path) else {
