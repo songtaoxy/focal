@@ -15,7 +15,7 @@
 ```json
 {
   "plan": "4.0",
-  "revision": 7,
+  "revision": 8,
   "frozenAt": "2026-12-26T14:25:00+09:00",
   "stages": {
     "F00": {
@@ -250,9 +250,11 @@
       "rollback": "Revert R4 commits (042fcbc, 5a6167c, 378e92d, 183098c, P5) in /Users/songtao/githubs/focal.",
       "reason": "",
       "nextAction": "Proceed with F08.A baseline diff overlay & rollback; verify build-ios and Share Extension end-to-end on CI macos-15."
-    }
+    },
+    "F08": {"status": "done", "step": "done", "owner": "focal-v4-r5-f08-f09", "updatedAt": "2026-12-26T17:55:00+08:00", "baseline": {"focal": "main@3e989e7"}, "changed": ["modules/bridge/baseline/FocalBaselineCoordinator.swift", "modules/apps/mac/mtable-workspace/FocalMacBaselineController.swift", "modules/apps/mac/mtable-workspace/FocalMacBaselineSheet.swift", "modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift", "modules/apps/mac/mtable-workspace/FocalMacModeSwitcherBar.swift", "modules/apps/mac/mtable-workspace/FocalMacTableHostView.swift", "modules/apps/mac/mtable-workspace/FocalMacVaultCaptureBridge.swift", "modules/apps/ios/app/iOSFocalMTableSession.swift", "modules/apps/ios/focus-lists/iOSFocusListView.swift", "modules/apps/shared/record-form/FocalBaselineBadgeView.swift", "modules/apps/shared/record-form/FocalRecordFormSheet.swift", "tools/verify/test_r5_baseline_python_donut_clt.sh"], "history": ["P1 (fa9b646): FocalBaselineCoordinator diff/badges/autoPreRestore rollback/YAML align/plain-text Git tag", "P2 (3c8b01b): Mac baseline controller/sheet/mode switcher overlay", "P3 (ed17365): cross-platform FocalBaselineBadgeView + iOS read-only baseline badges", "P5: test_r5_baseline_python_donut_clt.sh verified X7 snapshot/variance/rollback/zero-delete/tag/normalizeForGit"], "evidence": ["python3 tools/lint/verify_architecture.py PASS (swift_files=329, max_effective_lines=250/250)", "bash ops/release/build_mac_app_clt.sh debug PASS", "bash tools/verify/test_bridge_clt.sh PASS (tables=3, views=2, columns=21, roundtrip=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop)", "bash tools/verify/test_r3_mac_clt.sh PASS (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2)", "bash tools/verify/test_r4_form_ios_clt.sh PASS (zero_appkit=OK, profiles=2, chips=OK, x6_converge=OK, icloud_flush=OK, share_drop=2)", "bash tools/verify/test_r5_baseline_python_donut_clt.sh PASS (x1_cold_path=OK, x7_baseline_rollback=OK, tag=plain_text, norm_git=OK, x8_scripts=4, m14_parity=OK, privacy_drop=1/0_leak, automation_undo=OK)", "PENDING_CI: make -C ops build-ios (requires full Xcode / CI macos-15)"], "rollback": "Revert R5 commits (fa9b646, 3c8b01b, ed17365, P5) in /Users/songtao/githubs/focal.", "reason": "", "nextAction": "Proceed with F10.A legacy cleanup, micro-file audit, and dual-platform RC delivery."},
+    "F09": {"status": "done", "step": "done", "owner": "focal-v4-r5-f08-f09", "updatedAt": "2026-12-26T17:55:00+08:00", "baseline": {"focal": "main@3e989e7"}, "changed": ["modules/apps/mac/analytics/FocalPythonAnalyticsService.swift", "modules/apps/mac/analytics/FocalPythonAnalyticsTemplates.swift", "modules/apps/shared/donut/FocalDonutAnalyticsBridge.swift", "ops/release/build_mac_app_clt.sh", "ops/xcodegen/project.yml", "tools/verify/test_r5_baseline_python_donut_clt.sh"], "history": ["P4 (3e989e7): 4 stdlib Python templates + lazy FocalPythonAnalyticsService + M14 Swift fallback + FocalDonutAnalyticsBridge PrivacyCircuitBreaker & MTableAutomation undo", "P5: test_r5_baseline_python_donut_clt.sh verified X1 cold-path/zero iOS MTablePython import and X8 scripts/M14 parity/privacy drop/undo"], "evidence": ["python3 tools/lint/verify_architecture.py PASS (swift_files=329, max_effective_lines=250/250)", "bash tools/verify/test_r5_baseline_python_donut_clt.sh PASS (x1_cold_path=OK, x7_baseline_rollback=OK, tag=plain_text, norm_git=OK, x8_scripts=4, m14_parity=OK, privacy_drop=1/0_leak, automation_undo=OK)", "PENDING_CI: make -C ops build-ios (requires full Xcode / CI macos-15)"], "rollback": "Revert R5 commits (3e989e7, P5) in /Users/songtao/githubs/focal.", "reason": "", "nextAction": "Proceed with F10.A legacy cleanup, micro-file audit, and dual-platform RC delivery; keep build-ios PENDING_CI check on macos-15."}
   },
-  "next": "F08.A"
+  "next": "F10.A"
 }
 ```
 
