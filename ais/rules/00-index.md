@@ -2,19 +2,28 @@
 
 本文件为所有开发期 AI Agent 的第一路由入口，所有规则均派生自根目录唯一真源 [CHARTER.md](../../CHARTER.md)。
 
+## ⚠️ 当前状态：v3.x 功能冻结 & v4.0（MTable 基石换核）实施期
+
+- **冻结红线（严禁违反）**：`modules/apps/mac/smart-grid/`、`modules/core/store/`、`modules/core/git/` 已于 **2026-12-26 正式冻结**，禁止新增任何业务特性，所有后续开发一律按 v4.0 换核计划推进。
+- **v4.0 权威设计与执行入口（必读）**：
+  1. [ais/specs/v4-mtable-integration/01-ARCHITECTURE_AND_CONTRACTS.md](../specs/v4-mtable-integration/01-ARCHITECTURE_AND_CONTRACTS.md)：一库一 `.mtable`、YAML ↔ MTable 字段映射、`原文` 懒创建与「绝对→相对」四级路径解析、防死循环双向同步状态机、`VellumLite` 三模打开、Mac/iOS 统一类表单页、基线与冷路径 Python 隔离契约。
+  2. [ais/specs/v4-mtable-integration/02-PANORAMIC_ROADMAP.md](../specs/v4-mtable-integration/02-PANORAMIC_ROADMAP.md)：`focal × mtable × vellum × donut` 跨仓 `R0`–`R6` 里程碑路线图、避坑防线 `G1`–`G6` 与 `X1`–`X8` 验收矩阵。
+  3. [ais/specs/v4-mtable-integration/03-IMPLEMENTATION_PLAN.md](../specs/v4-mtable-integration/03-IMPLEMENTATION_PLAN.md)：`F00`–`F10` 全阶段可执行卡片、JSON 续跑状态账本与依赖检查脚本。
+
 ## 启动必读顺序
 
-1. 先读根目录 [CHARTER.md](../../CHARTER.md)，锁定四域封顶、单向依赖、250 有效行上限、零第三方 SPM 依赖与 Swift 6 严格并发约束。
-2. 编写或重构代码前确认目标模块处于正确依赖层级：`core/domain` -> `core/{codec,ai}` -> `core/{store,git}` -> `core/sync` -> `design` -> `apps/{shared,mac,ios}`。
-3. 每次变更完成后必须通过 `make -C ops verify`（覆盖 `tools/lint/verify_architecture.py`、`swift test --package-path modules` 与 `xcodegen generate`）。
+1. 先读根目录 [CHARTER.md](../../CHARTER.md)（重点阅读 **§0 冻结令与 v4.0 裁决** 及 **§2 250 有效行微文件红线**）与上述 `v4-mtable-integration/` 三份文档。
+2. 推进 v4.0 阶段卡前，先在仓库根目录运行 `03-IMPLEMENTATION_PLAN.md` §1.2 的只读依赖检查脚本，确认当前 `ready` / `resume` 阶段。
+3. 每次变更完成后必须通过 `make -C ops lint`（`tools/lint/verify_architecture.py`）与对应阶段测试门禁。
 
 ## 契约与 Schema 真源
 
-- `ais/schemas/task-frontmatter.schema.json`：`task: Y` YAML v2 Frontmatter 契约（L0/L1/L2 九大语义域、`project_id`/`parent_id` 正交解耦与加权叶子 Rollup 规则）
-- `ais/schemas/project-frontmatter.schema.json`：`focal_project.md` YAML v2 Frontmatter 同源契约（项目生命周期、预算与视图配置）
-- `ais/schemas/view-spec.schema.json`：SmartGrid 视图预设 `views/*.json` 声明式契约
+- `ais/specs/v4-mtable-integration/01-ARCHITECTURE_AND_CONTRACTS.md`：v4.0 `focal.mtable` + `.md` 双底座主契约
+- `ais/schemas/task-frontmatter.schema.json`：`task: Y` YAML Frontmatter 契约（`F03` 升级兼容 `MTable` `uniqueID` 与实体映射键）
+- `ais/schemas/project-frontmatter.schema.json`：`focal_project.md` 项目元数据契约
+- `ais/schemas/view-spec.schema.json`：v3 遗留视图预设契约（冻结，v4 切换至 `MTable` `ViewSpaceCatalog`）
 
-## 历史前期方案归档（仅供参考，冲突以 CHARTER.md 为准）
+## 历史前期方案归档（仅供参考，冲突以 CHARTER.md §0 与 v4 规范为准）
 
 - `ais/specs/legacy-design/00-initial-design-dialogue.md`：前期方案设计全量对话记录
 - `ais/specs/legacy-design/01-goals-architecture-roadmap.md`：整体目标、架构补全与全阶段实施计划

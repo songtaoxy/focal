@@ -2,6 +2,19 @@
 
 > 权威声明：本文件是 Focal 仓库的唯一最高纲领。`ais/`、`modules/`、`tools/`、`ops/` 下的任何代码、规则、脚本与专题文档必须严格服从本宪章；发生任何不一致时，一律以本文件为准。
 
+## §0. v3.x 功能冻结令与 v4.0（MTable + VellumLite + DonutKit 基石换核）最高裁决（2026-12-26 生效）
+
+1. **v3.x 立即冻结（Feature Freeze）**：自 2026-12-26 起，Focal 自研桌面表格（`modules/apps/mac/smart-grid/`）、自研 SQLite 任务存储层（`modules/core/store/`）、外部 Git 子进程封装（`modules/core/git/`）及旧 `_ops_wal`/`mirror` 同步层正式进入**功能冻结态**。过渡期内除阻断级崩溃修复外，**严禁**向上述冻结目录提交任何新特性代码。
+2. **v4.0 基石换核方向（方案一正式立项）**：
+   - **定位**：macOS 15+ 与 iOS 18+ 原生层级待办（无限 `parent_id` 树、渐进式「轻量清单 / 项目工程」双档视图）与个人/微团队项目管理工作台（里程碑基线对比、加权汇总、Python + AI 确定性统计分析）。
+   - **存储与双向同步**：**一库对应一个 `.mtable` 包 + Markdown 原文集**。`.md` YAML 头与 `MTable` 字段双向映射（采用 `mtable` 契约 06 `设备号+时间戳+单调序号` 唯一 ID、手机号、邮箱、地理位置、文件/目录路径及沙盒书签侧车）；`.md` 正文由独立的 `原文`（`.filePath`）列指向，按「先绝对、找不到再相对、ID 前缀自愈、iCloud 在途占位」四级策略解析，通过 `VaultSyncCoordinator` YAML 哈希水位线杜绝乒乓死循环。
+   - **三模打开与同核异构交互**：`原文` 默认使用内置轻量 Markdown 引擎（基于 `Vellum` 抽离的 `VellumLite`，自动隐藏顶部 YAML 头）秒开，并支持系统默认应用或指定外部工具打开；底层双端共享 `MTableKernel`，macOS 挂载 `MTableWorkbench` + `MTableSurface` 支持高密度直接操作行与双击实体弹窗（说明 + 复制 + 定位 + 打开），macOS 与 iOS 共享跨端统一的**单记录类表单详情页（`MTableRecordFormView`）**适配 iPhone 小屏。
+   - **基线、随包 Python 与 AI**：完整集成 `mtable` 契约 07 无感基线与偏差比对；macOS 随包内嵌沙盒 Python 运行时（严格冷路径懒加载隔离，启动开销 `0ms`）与 `DonutKit` 协同执行项目统计分析，结果落盘同步至 iOS 端呈现。
+3. **v4.0 权威设计、全景路线图与实施账本**（开发期最高执行准绳，§1–§6 中涉及旧 SQLite/`SmartGrid` 的条款仅作 `F10` 清退前的存量编译兼容基线，冲突处一律以 v4.0 规范为准）：
+   - 架构与核心工程契约：[ais/specs/v4-mtable-integration/01-ARCHITECTURE_AND_CONTRACTS.md](./ais/specs/v4-mtable-integration/01-ARCHITECTURE_AND_CONTRACTS.md)
+   - 跨仓全景演进路线图：[ais/specs/v4-mtable-integration/02-PANORAMIC_ROADMAP.md](./ais/specs/v4-mtable-integration/02-PANORAMIC_ROADMAP.md)
+   - 全阶段实施计划与状态账本（`F00`–`F10`）：[ais/specs/v4-mtable-integration/03-IMPLEMENTATION_PLAN.md](./ais/specs/v4-mtable-integration/03-IMPLEMENTATION_PLAN.md)
+
 ## §1. 核心使命与第一性原理
 
 1. 文件与 Git 主权：用户本地待办 Git 仓库中的纯文本 `.md` 是唯一持久化事实源；SQLite 仅作本机可随时销毁重建的派生计算索引。
