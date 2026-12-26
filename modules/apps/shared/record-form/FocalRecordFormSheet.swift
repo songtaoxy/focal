@@ -1,3 +1,4 @@
+import FocalVaultBridge
 import Foundation
 import MTableFormUI
 import MTableKernel
@@ -14,6 +15,8 @@ struct FocalRecordFormSheet: View {
     var onCopyText: ((String) -> Void)?
     var onOpenFileURL: ((URL) -> Void)?
     var onDone: (() -> Void)?
+    var baselineBadge: FocalBaselineRowBadge? = nil
+    var baselineTitle: String? = nil
 
     @Environment(\.openURL) private var openURL
     @State private var localActionHint: String?
@@ -76,6 +79,9 @@ struct FocalRecordFormSheet: View {
                     }
                     if bridge.isSyncingBack { ProgressView().controlSize(.small).padding(.leading, 4) }
                 }
+            }
+            if let baselineBadge {
+                FocalBaselineBadgeView(badge: baselineBadge, baselineTitle: baselineTitle)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)

@@ -43,6 +43,10 @@ final class iOSFocalMTableSession: ObservableObject {
     @Published private(set) var pendingICloudCount = 0
     @Published var activeDetailRowID: RowID?
     @Published var isDetailSheetPresented = false
+    @Published private(set) var availableBaselines: [BaselineRecord] = []
+    @Published private(set) var activeBaselineID: String?
+    @Published private(set) var baselineSummary: FocalBaselineSummarySnapshot?
+    @Published private(set) var baselineRowBadges: [RowID: FocalBaselineRowBadge] = [:]
 
     let recordFormBridge = FocalRecordFormSessionBridge()
     private(set) var activeCoordinator: VaultSyncCoordinator?
@@ -129,10 +133,31 @@ final class iOSFocalMTableSession: ObservableObject {
         }
     }
 
+    func badge(for rowID: RowID?) -> FocalBaselineRowBadge? { rowID.flatMap { baselineRowBadges[$0] } }
+
+    func selectBaseline(id: String?) { activeBaselineID = id; refreshBaselineSnapshot() }
+
+    private func refreshBaselineSnapshot() {
+        guard let rootURL = activeVaultRootURL else { clearBaselineState(); return }
+        let baselineCoord = FocalBaselineCoordinator(vaultRootURL: rootURL, sidecarPolicy: Self.makeSidecarPolicy())
+        let records = (try? baselineCoord.listBaselines()) ?? []
+        availableBaselines = records
+        let chosenID = activeBaselineID.flatMap { id in records.contains(where: { $0.id == id }) ? id : nil } ?? records.first(where: \.isPinned)?.id ?? records.first?.id
+        activeBaselineID = chosenID
+        guard let chosenID, let diff = try? baselineCoord.diffAgainstBaseline(id: chosenID) else { baselineSummary = nil; baselineRowBadges = [:]; return }
+        baselineSummary = FocalBaselineSummarySnapshot.from(diff: diff)
+        baselineRowBadges = diff.rowBadges
+    }
+
+    private func clearBaselineState() {
+        availableBaselines = []; activeBaselineID = nil; baselineSummary = nil; baselineRowBadges = [:]
+    }
+
     private func resetState() {
         iCloudPollTask?.cancel(); activeCoordinator = nil; activeVaultRootURL = nil
         rawRows = []; allRows = []; groups = []; summary = iOSFocalProgressSummary()
         pendingICloudRowIDs = []; pendingICloudCount = 0; isReady = false; lastError = nil
+        clearBaselineState()
     }
 
     private func reloadFromActiveCoordinator(triggerICloudDownload: Bool) async {
@@ -150,6 +175,7 @@ final class iOSFocalMTableSession: ObservableObject {
         pendingICloudRowIDs = nextPending; pendingICloudCount = nextPending.count
         let projected = Self.buildProjection(rows: rawRows, downloadingIDs: nextPending)
         allRows = projected.rows; groups = projected.groups; summary = projected.summary
+        refreshBaselineSnapshot()
         if !nextPending.isEmpty { scheduleICloudPolling() }
     }
 

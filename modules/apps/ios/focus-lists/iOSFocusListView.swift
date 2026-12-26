@@ -54,6 +54,10 @@ struct iOSFocusListView: View {
                         }
                     }
 
+                    if let summary = mtableSession.baselineSummary {
+                        FocalBaselineSummaryBannerView(summary: summary, availableBaselines: mtableSession.availableBaselines, onSelectBaseline: { mtableSession.selectBaseline(id: $0) })
+                    }
+
                     if coordinator.activeSpace == nil {
                         emptyStateCard
                     } else if coordinator.isAnalyticsSelected {
@@ -164,7 +168,9 @@ struct iOSFocusListView: View {
                 FocalRecordFormSheet(
                     bridge: mtableSession.recordFormBridge, showModeSwitcher: true,
                     onCopyText: { UIPasteboard.general.string = $0 },
-                    onDone: { mtableSession.isDetailSheetPresented = false }
+                    onDone: { mtableSession.isDetailSheetPresented = false },
+                    baselineBadge: mtableSession.badge(for: mtableSession.activeDetailRowID),
+                    baselineTitle: mtableSession.baselineSummary?.baselineTitle
                 )
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
                 .onDisappear { Task { await mtableSession.recordFormBridge.commitDirtyAndSync() } }
