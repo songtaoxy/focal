@@ -48,6 +48,7 @@ final class FocalMacMTableSessionController: ObservableObject {
 
     func attach(vaultRootPath: String?) async {
         guard let rawPath = vaultRootPath?.trimmingCharacters(in: .whitespacesAndNewlines), !rawPath.isEmpty else {
+            FocalMacVaultCaptureBridge.shared.unbind(controller: self)
             syncCoordinator = nil
             activeVaultRootURL = nil
             baseRows = []
@@ -60,8 +61,9 @@ final class FocalMacMTableSessionController: ObservableObject {
         isSyncing = true
         errorMessage = nil
         do {
-            let coord = try await VaultSyncCoordinator.open(vaultRootURL: nextURL)
+            let coord = try await FocalMacVaultCaptureBridge.shared.coordinator(for: nextURL)
             syncCoordinator = coord
+            FocalMacVaultCaptureBridge.shared.bind(controller: self)
             let report = try await coord.ingestMarkdownChanges()
             let snap = await coord.store.snapshot
             baseRows = LegacyPackageReader.snapshotRows(snap)
@@ -193,6 +195,13 @@ final class FocalMacMTableSessionController: ObservableObject {
         } catch {
             errorMessage = "写回失败：\(error.localizedDescription)"
         }
+    }
+
+    func refreshFromBridge(rowID: RowID?, note: String) async {
+        guard let coord = syncCoordinator else { return }
+        await reloadFromStore(coord)
+        if let rowID { selectedRowID = rowID }
+        lastSyncNote = note
     }
 
     private func reloadFromStore(_ coord: VaultSyncCoordinator) async {

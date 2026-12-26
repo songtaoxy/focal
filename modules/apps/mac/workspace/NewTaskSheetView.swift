@@ -121,7 +121,9 @@ struct NewTaskSheetView: View {
             .formStyle(.grouped)
 
             HStack {
-                Text("将创建 \(targetPath)/<slug>--<id>.md")
+                Text(willCreateLightweightTodo
+                     ? "将直接写入 focal.mtable（0 空 .md）"
+                     : "将创建 \(targetPath)/<slug>--<id>.md 并同步纳管")
                     .font(FocalTypography.caption)
                     .foregroundStyle(FocalColorPalette.tertiaryText.color)
                     .lineLimit(1)
@@ -132,7 +134,7 @@ struct NewTaskSheetView: View {
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("创建单任务文件") {
+                Button(willCreateLightweightTodo ? "创建轻量待办" : "创建单任务文件") {
                     submit()
                 }
                 .buttonStyle(.borderedProminent)
@@ -184,9 +186,30 @@ struct NewTaskSheetView: View {
         )
     }
 
+    private var willCreateLightweightTodo: Bool {
+        let tags = tagsText
+            .split { $0 == " " || $0 == "," || $0 == "，" }
+            .map(String.init)
+        let probeDraft = TaskCreateDraft(
+            title: title,
+            status: status,
+            priority: priority,
+            due: dueText.isEmpty ? nil : dueText,
+            tags: tags,
+            projectPath: targetPath,
+            parentAnchorID: selectedParentID,
+            bodyMarkdown: bodyMarkdown
+        )
+        return FocalMacVaultCaptureBridge.canStoreLightweight(
+            draft: probeDraft,
+            managementPatch: buildManagementPatch()
+        )
+    }
+
     private func submit() {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty, mgmtValidationMessage == nil, !isSubmitting else { return }
+        guard let repoPath = coordinator.activeSpace?.repoPath else { return }
         isSubmitting = true
         let due = dueText.trimmingCharacters(in: .whitespacesAndNewlines)
         let est = Int(estText.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -205,15 +228,23 @@ struct NewTaskSheetView: View {
             parentAnchorID: selectedParentID,
             bodyMarkdown: bodyMarkdown
         )
+        let vaultURL = URL(fileURLWithPath: repoPath, isDirectory: true).standardizedFileURL
         Task {
-            let created = await coordinator.createTask(draft)
-            if let anchorID = created, !mgmtPatch.isEmpty {
-                _ = await coordinator.updateTaskManagement(anchorID: anchorID, patch: mgmtPatch)
-            }
-            isSubmitting = false
-            if created != nil {
-                coordinator.dismissCreateTask()
-                dismiss()
+            do {
+                let outcome = try await FocalMacVaultCaptureBridge.shared.createTaskFromSheet(
+                    draft: draft,
+                    managementPatch: mgmtPatch,
+                    vaultRootURL: vaultURL,
+                    coordinator: coordinator
+                )
+                isSubmitting = false
+                if outcome != nil {
+                    coordinator.dismissCreateTask()
+                    dismiss()
+                }
+            } catch {
+                isSubmitting = false
+                coordinator.errorBannerMessage = "创建任务失败：\(error.localizedDescription)"
             }
         }
     }

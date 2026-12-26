@@ -24,6 +24,9 @@ final class DesktopClipCoordinator: ObservableObject {
         coordinator: coordinator,
         onRequestAccessibility: { [weak self] in
             self?.requestAccessibilityPermission()
+        },
+        onClipSaved: { [weak self] result in
+            self?.handleClipSaved(result)
         }
     )
 
@@ -159,6 +162,19 @@ final class DesktopClipCoordinator: ObservableObject {
             self.hasAccessibilityPermission = captured.result.hasAccessibilityPermission
             self.viewModel.apply(capture: captured.result, settings: self.settings)
             self.panelController.show(viewModel: self.viewModel, previousApp: captured.previousApp)
+        }
+    }
+
+    private func handleClipSaved(_ result: DesktopClipSaveResult) {
+        guard let repoPath = coordinator.activeSpace?.repoPath else { return }
+        let vaultURL = URL(fileURLWithPath: repoPath, isDirectory: true).standardizedFileURL
+        let activeCoordinator = coordinator
+        Task { @MainActor in
+            await FocalMacVaultCaptureBridge.shared.ingestDesktopClip(
+                result: result,
+                vaultRootURL: vaultURL,
+                coordinator: activeCoordinator
+            )
         }
     }
 

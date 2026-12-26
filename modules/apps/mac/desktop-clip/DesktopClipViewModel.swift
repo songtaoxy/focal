@@ -46,13 +46,19 @@ final class DesktopClipViewModel: ObservableObject {
 
     private let coordinator: AppCoordinator
     private let onRequestAccessibility: () -> Void
+    private let onClipSaved: ((DesktopClipSaveResult) -> Void)?
     private var capturedAt: Date = Date()
     private var lastSavedOutcome: ClipSaveOutcome?
     private var previewTask: Task<Void, Never>?
 
-    init(coordinator: AppCoordinator, onRequestAccessibility: @escaping () -> Void) {
+    init(
+        coordinator: AppCoordinator,
+        onRequestAccessibility: @escaping () -> Void,
+        onClipSaved: ((DesktopClipSaveResult) -> Void)? = nil
+    ) {
         self.coordinator = coordinator
         self.onRequestAccessibility = onRequestAccessibility
+        self.onClipSaved = onClipSaved
     }
 
     var adapterBadgeTitle: String {
@@ -148,6 +154,7 @@ final class DesktopClipViewModel: ObservableObject {
                 allowDuplicateOverride: allowDuplicateOverride
             )
             lastSavedOutcome = result.outcome
+            onClipSaved?(result)
             targetPathPreview = result.outcome.relativePath
             if result.inboxAnchorID != nil {
                 savedStatusMessage = "已保存至 \(result.outcome.relativePath)，并同步创建收件箱待办"
