@@ -204,6 +204,19 @@ final class FocalMacMTableSessionController: ObservableObject {
         lastSyncNote = note
     }
 
+    /// Reopens `VaultSyncCoordinator` after baseline compact/restore advances disk generation.
+    func reopenAfterBaselineMutation(note: String) async {
+        guard let vaultURL = activeVaultRootURL else { return }
+        do {
+            let coord = try await FocalMacVaultCaptureBridge.shared.reopenCoordinator(for: vaultURL)
+            syncCoordinator = coord
+            await reloadFromStore(coord)
+            lastSyncNote = note
+        } catch {
+            errorMessage = "重开 focal.mtable 失败：\(error.localizedDescription)"
+        }
+    }
+
     var activeSyncCoordinator: VaultSyncCoordinator? { syncCoordinator }
 
     func handleRecordFormSynced(rowID: RowID, writeResult: MTableToMDWriteResult?) async {

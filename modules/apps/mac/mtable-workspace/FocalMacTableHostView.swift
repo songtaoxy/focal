@@ -11,34 +11,24 @@ import SwiftUI
 /// `parent_id` disclosure folding, status toggle联动 (`progress=100`/`done`), and `onFileURLDrop`.
 struct FocalMacTableHostView: NSViewRepresentable {
     @ObservedObject var controller: FocalMacMTableSessionController
+    var snapshotOverride: DatasetSnapshot?
+    var hierarchyOverride: HierarchyTreeRenderContext?
+    var baselineOverlay: BaselineOverlayContext?
+    var overlayRevision: UInt64 = 0
     @Environment(\.colorScheme) private var colorScheme
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller)
-    }
+    func makeCoordinator() -> Coordinator { Coordinator(controller: controller) }
 
     func makeNSView(context: Context) -> HostContainerView {
         let container = HostContainerView(surfaceView: context.coordinator.surfaceView)
         context.coordinator.attach(to: container)
-        context.coordinator.apply(
-            snapshot: controller.renderedSnapshot,
-            hierarchyContext: controller.hierarchyContext,
-            mode: controller.mode,
-            colorScheme: colorScheme,
-            revision: controller.renderRevision
-        )
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
         return container
     }
 
     func updateNSView(_ nsView: HostContainerView, context: Context) {
         context.coordinator.controller = controller
-        context.coordinator.apply(
-            snapshot: controller.renderedSnapshot,
-            hierarchyContext: controller.hierarchyContext,
-            mode: controller.mode,
-            colorScheme: colorScheme,
-            revision: controller.renderRevision
-        )
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
     }
 
     @MainActor
@@ -75,12 +65,14 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         var snapshot: DatasetSnapshot
         var hierarchyContext: HierarchyTreeRenderContext
+        var baselineOverlay: BaselineOverlayContext?
         var mode: FocalMacComplexityMode
         var geometry: GridGeometryIndex
         var selection: RectangularSelection?
         var scrollX: Double = 0
         var scrollY: Double = 0
         private var lastRevision: UInt64 = .max
+        private var lastOverlayRevision: UInt64 = .max
         var editingTarget: (rowID: RowID, columnID: ColumnID)?
         private let displayOptions = GridDisplayOptions(usesSyntheticHeader: true)
 
@@ -100,25 +92,16 @@ struct FocalMacTableHostView: NSViewRepresentable {
             container.onLayoutChange = { [weak self] in self?.renderFrameOnly() }
         }
 
-        func apply(
-            snapshot: DatasetSnapshot,
-            hierarchyContext: HierarchyTreeRenderContext,
-            mode: FocalMacComplexityMode,
-            colorScheme: ColorScheme,
-            revision: UInt64
-        ) {
-            let palette: SurfacePalette = (colorScheme == .dark) ? .preset(.yemo) : .preset(.baici)
-            surfaceView.applyTheme(palette)
-            guard revision != lastRevision || self.mode != mode else {
-                renderFrameOnly()
-                return
-            }
+        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64) {
+            surfaceView.applyTheme((colorScheme == .dark) ? .preset(.yemo) : .preset(.baici))
+            guard revision != lastRevision || self.mode != mode || overlayRevision != lastOverlayRevision else { renderFrameOnly(); return }
             lastRevision = revision
+            lastOverlayRevision = overlayRevision
             self.snapshot = snapshot
             self.hierarchyContext = hierarchyContext
+            self.baselineOverlay = baselineOverlay
             self.mode = mode
-            let scale = Double(surfaceView.window?.backingScaleFactor ?? 2.0)
-            self.geometry = Self.makeGeometry(snapshot: snapshot, mode: mode, scale: scale)
+            self.geometry = Self.makeGeometry(snapshot: snapshot, mode: mode, scale: Double(surfaceView.window?.backingScaleFactor ?? 2.0))
             clampScroll()
             pushSnapshotAndRender()
         }
@@ -235,7 +218,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
         }
 
         func pushSnapshotAndRender() {
-            surfaceView.show(snapshot: snapshot, selection: selection, hierarchyContext: hierarchyContext, displayOptions: displayOptions)
+            surfaceView.show(snapshot: snapshot, selection: selection, hierarchyContext: hierarchyContext, displayOptions: displayOptions, baselineOverlay: baselineOverlay)
             renderFrameOnly()
         }
 

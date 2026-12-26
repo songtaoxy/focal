@@ -63,6 +63,16 @@ final class FocalMacVaultCaptureBridge {
         }
     }
 
+    /// Replaces the cached `VaultSyncCoordinator` after a baseline compact advances disk generation.
+    func reopenCoordinator(for vaultRootURL: URL) async throws -> VaultSyncCoordinator {
+        let stdURL = vaultRootURL.standardizedFileURL
+        let key = stdURL.path
+        openingTasks.removeValue(forKey: key)
+        let reopened = try await VaultSyncCoordinator.open(vaultRootURL: stdURL)
+        coordinatorsByVaultPath[key] = reopened
+        return reopened
+    }
+
     /// Returns `true` when input represents a pure single-line todo requiring no `.md` file.
     static func isPureOneLineTodo(text: String, bodyMarkdown: String = "") -> Bool {
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
