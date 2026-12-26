@@ -1,42 +1,87 @@
 #if os(macOS)
 import FocalDesign
+import MTableWorkbench
 import SwiftUI
 
 /// Composite desktop MTable workspace pane combining mode switcher capsule,
 /// virtualized `MTableSurfaceView` host, and weighted progress rollup footer.
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
+    @StateObject private var baselineController = FocalMacBaselineController()
 
     var body: some View {
+        let projected = baselineController.buildFilteredProjection(
+            snapshot: controller.renderedSnapshot,
+            hierarchyContext: controller.hierarchyContext
+        )
         VStack(spacing: 0) {
-            FocalMacModeSwitcherBar(controller: controller)
+            FocalMacModeSwitcherBar(controller: controller, baselineController: baselineController)
             Divider()
-            if let error = controller.errorMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(FocalColorPalette.statusBlocked.color)
-                    Text(error).font(FocalTypography.caption).lineLimit(1)
-                    Spacer()
-                    Button("关闭") { controller.dismissError() }
-                        .buttonStyle(.plain)
-                        .font(FocalTypography.caption)
+            if let error = controller.errorMessage ?? baselineController.errorMessage {
+                statusBanner(text: error, isError: true) {
+                    controller.dismissError()
+                    baselineController.dismissError()
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(FocalColorPalette.statusBlocked.color.opacity(0.10))
+                Divider()
+            } else if let note = baselineController.statusNote, controller.mode == .projectEng {
+                statusBanner(text: note, isError: false) {
+                    baselineController.dismissStatus()
+                }
                 Divider()
             }
-            FocalMacTableHostView(controller: controller)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            FocalMacTableHostView(
+                controller: controller,
+                snapshotOverride: projected.snapshot,
+                hierarchyOverride: projected.hierarchyContext,
+                baselineOverlay: controller.mode == .projectEng ? baselineController.overlayContext : nil,
+                overlayRevision: baselineController.overlayRevision
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             FocalMacRollupFooterBar(controller: controller)
         }
+        .task(id: controller.activeVaultRootURL) {
+            baselineController.attach(vaultRootURL: controller.activeVaultRootURL)
+        }
+        .onChange(of: controller.renderRevision) { _, _ in
+            if baselineController.workbenchState.isComparing {
+                baselineController.refreshActiveDiffIfComparing()
+            }
+        }
+        .sheet(isPresented: $baselineController.isCreateSheetPresented) {
+            FocalMacCreateBaselineSheet(baselineController: baselineController) {
+                await controller.reopenAfterBaselineMutation(note: "已创建里程碑基线并刷新句柄")
+            }
+        }
+        .sheet(item: $baselineController.restoreTarget) { target in
+            FocalMacRestoreBaselineSheet(
+                baselineController: baselineController,
+                target: target,
+                syncCoordinator: controller.activeSyncCoordinator
+            ) {
+                await controller.reopenAfterBaselineMutation(note: "已安全回滚基线并刷新句柄")
+            }
+        }
+    }
+
+    private func statusBanner(text: String, isError: Bool, onDismiss: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(isError ? FocalColorPalette.statusBlocked.color : FocalColorPalette.accent.color)
+            Text(text).font(FocalTypography.caption).lineLimit(1)
+            Spacer()
+            Button("关闭", action: onDismiss).buttonStyle(.plain).font(FocalTypography.caption)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background((isError ? FocalColorPalette.statusBlocked.color : FocalColorPalette.accent.color).opacity(0.10))
     }
 }
 
 /// Top mode capsule bar toggling `lightList` / `projectEng`, quick todo creation, and `.md` resync.
 struct FocalMacModeSwitcherBar: View {
     @ObservedObject var controller: FocalMacMTableSessionController
+    @ObservedObject var baselineController: FocalMacBaselineController
     @Environment(\.colorScheme) private var colorScheme
     @State private var isQuickAddOpen = false
     @State private var quickTodoTitle = ""
@@ -53,6 +98,33 @@ struct FocalMacModeSwitcherBar: View {
                 Capsule(style: .continuous)
                     .fill(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
             )
+
+            if controller.mode == .projectEng {
+                BaselineComparisonBarView(
+                    state: baselineController.barState,
+                    onCreateBaseline: { baselineController.presentCreateSheet() },
+                    onSelectBaseline: { id in Task { await baselineController.selectBaseline(id: id) } },
+                    onExitComparison: { baselineController.exitComparison() },
+                    onToggleFilterChangedOnly: { baselineController.toggleFilterChangedRowsOnly() },
+                    onToggleGhostRows: { baselineController.toggleGhostRows() },
+                    onMountExternalPackage: { baselineController.mountExternalPackageInteractive() },
+                    onTogglePin: { id in baselineController.togglePin(id: id) },
+                    onRenameBaseline: { _ in baselineController.handleRenameUnsupported() },
+                    onDeleteBaseline: { id in baselineController.deleteBaseline(id: id) },
+                    onCopyGitTagCommand: { cmd in baselineController.copyGitTagCommand(cmd) }
+                )
+                if baselineController.workbenchState.isComparing {
+                    Button {
+                        baselineController.requestRestoreActiveOrLatest()
+                    } label: {
+                        Label("安全回滚", systemImage: "arrow.uturn.backward.circle")
+                            .font(FocalTypography.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.orange)
+                }
+            }
 
             if controller.isSyncing {
                 ProgressView().controlSize(.small)
