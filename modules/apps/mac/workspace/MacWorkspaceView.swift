@@ -10,6 +10,7 @@ struct MacWorkspaceView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var searchDraft: String = ""
     @State private var isDonutPresented: Bool = false
+    @StateObject private var mtableController = FocalMacMTableSessionController()
 
     var body: some View {
         Group {
@@ -26,6 +27,7 @@ struct MacWorkspaceView: View {
             }
         }
         .onChange(of: coordinator.activeSearchQuery) { _, newValue in if searchDraft != newValue { searchDraft = newValue } }
+        .task(id: coordinator.activeSpace?.repoPath) { await mtableController.attach(vaultRootPath: coordinator.activeSpace?.repoPath) }
     }
 
     private var sidebarContent: some View {
@@ -141,11 +143,11 @@ struct MacWorkspaceView: View {
                 ClipVaultView(coordinator: coordinator)
             } else if coordinator.isAnalyticsSelected {
                 WorkspaceAnalyticsView(coordinator: coordinator)
-            } else if activeTasks.isEmpty {
+            } else if activeTasks.isEmpty && mtableController.rowCount == 0 {
                 MacEmptyTasksCard(coordinator: coordinator)
             } else {
                 HStack(spacing: 0) {
-                    SmartGridBridgeView(coordinator: coordinator).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    FocalMacMTableWorkspacePane(controller: mtableController).frame(maxWidth: .infinity, maxHeight: .infinity)
                     if let editingAnchor = coordinator.editingTaskAnchor {
                         Divider(); TaskEditorInspectorView(coordinator: coordinator, anchorID: editingAnchor)
                     }
