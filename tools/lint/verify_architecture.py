@@ -78,6 +78,23 @@ BRIDGE_FORBIDDEN_IMPORTS: Set[str] = {
     "MTableMacWorkbench",
 }
 IMPORT_RE = re.compile(r"^\s*(?:@testable\s+)?import\s+(?:[a-z]+\s+)?([A-Za-z_][A-Za-z0-9_]*)")
+LEGACY_FORBIDDEN_DIRS: Tuple[str, ...] = (
+    "modules/apps/mac/smart-grid",
+    "modules/core/store",
+    "modules/core/git",
+)
+LEGACY_FORBIDDEN_SYMBOLS: Tuple[str, ...] = (
+    "FocalStore",
+    "FocalTaskStore",
+    "FocalGitBridge",
+    "GitProcessRunner",
+    "SmartGrid",
+    "NSOutlineView",
+)
+LEGACY_SYMBOL_RE = re.compile(r"\b(" + "|".join(LEGACY_FORBIDDEN_SYMBOLS) + r")\b")
+COMMENT_OR_STRING_RE = re.compile(
+    r'("""[\s\S]*?"""|"(?:\\.|[^"\\])*")|(//[^\n]*|/\*[\s\S]*?\*/)'
+)
 
 
 def count_effective_swift_lines(text: str) -> Tuple[int, int]:
@@ -119,9 +136,12 @@ def count_effective_swift_lines(text: str) -> Tuple[int, int]:
 
 
 def strip_swift_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    text = re.sub(r"//.*", "", text)
-    return text
+    def _repl(match: re.Match[str]) -> str:
+        if match.group(1) is not None:
+            return match.group(1)
+        return "\n" * match.group(2).count("\n")
+
+    return COMMENT_OR_STRING_RE.sub(_repl, text)
 
 
 def check_root_cleanliness(violations: List[str]) -> None:
@@ -158,6 +178,22 @@ def check_hygiene_and_empty_dirs(violations: List[str]) -> None:
                 violations.append(f"[EMPTY_DIR] Empty governed directory not allowed: {rel_root}")
 
 
+def check_legacy_retired_dirs(violations: List[str]) -> None:
+    for rel_dir in LEGACY_FORBIDDEN_DIRS:
+        if (REPO_ROOT / rel_dir).exists():
+            violations.append(f"[LEGACY_DIR] Retired v3 directory must not exist: {rel_dir}")
+
+
+def check_legacy_symbols(rel: Path, content: str, violations: List[str]) -> None:
+    code_only = strip_swift_comments(content)
+    for idx, line in enumerate(code_only.splitlines(), start=1):
+        match = LEGACY_SYMBOL_RE.search(line)
+        if match:
+            violations.append(
+                f"[LEGACY_SYMBOL] {rel}:{idx} references retired symbol '{match.group(1)}'"
+            )
+
+
 def check_swift_files(violations: List[str]) -> Tuple[int, int]:
     modules_dir = REPO_ROOT / "modules"
     checked = 0
@@ -170,11 +206,12 @@ def check_swift_files(violations: List[str]) -> Tuple[int, int]:
                 continue
             fpath = Path(root) / fname
             rel = fpath.relative_to(REPO_ROOT)
+            content = fpath.read_text(encoding="utf-8")
+            check_legacy_symbols(rel, content, violations)
             if rel == Path("modules/Package.swift"):
                 continue
 
             checked += 1
-            content = fpath.read_text(encoding="utf-8")
             effective, total = count_effective_swift_lines(content)
             if effective > max_effective_seen:
                 max_effective_seen = effective
@@ -230,6 +267,7 @@ def main() -> int:
     violations: List[str] = []
     check_root_cleanliness(violations)
     check_hygiene_and_empty_dirs(violations)
+    check_legacy_retired_dirs(violations)
     checked_swift, max_effective = check_swift_files(violations)
     check_zero_spm_deps(violations)
 
