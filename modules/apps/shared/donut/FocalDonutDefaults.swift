@@ -10,8 +10,32 @@ public enum FocalDonutDefaults {
     public static let localOllamaID = UUID(uuidString: "A1000005-F0CA-4D00-8000-000000000005")!
 
     public static let userDefaultsKey = "com.focal.app.donut.settings.v1"
+    public static let themePresetUserDefaultsKey = "com.focal.app.theme.preset.v1"
+    public static let defaultThemePresetRaw = "default"
+    public static let bingwuThemePresetRaw = "bingwu"
+    public static let supportedAppearances: [DonutAppearanceMode] = [.light, .warm, .dark, .bingwu]
     public static let vaultService = "com.focal.app.donut.vault"
     public static let legacyDeepSeekAccount = "deepseek-api-key"
+
+    /// Resolves the effective Donut appearance from Focal's persisted theme preset and system color scheme.
+    public static func resolveAppearance(
+        themePresetRaw: String,
+        isDark: Bool,
+        configured: DonutAppearanceMode
+    ) -> DonutAppearanceMode {
+        if isDark { return .dark }
+        if themePresetRaw == bingwuThemePresetRaw { return .bingwu }
+        return supportedAppearances.contains(configured) ? configured : .light
+    }
+
+    /// Maps a Focal theme preset selection to the synced Donut appearance mode.
+    public static func syncedAppearance(
+        forThemePresetRaw raw: String,
+        current: DonutAppearanceMode
+    ) -> DonutAppearanceMode {
+        if raw == bingwuThemePresetRaw { return .bingwu }
+        return current == .bingwu ? .light : current
+    }
 
     public static let providers: [DonutProviderConfig] = [
         DonutProviderConfig(
