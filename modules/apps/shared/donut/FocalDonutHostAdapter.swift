@@ -17,11 +17,13 @@ public final class FocalDonutHostAdapter: DonutHostAdapter {
     public func captureContext(for trigger: DonutTrigger) async throws -> DonutContextEnvelope {
         if coordinator?.isClipVaultSelected == true,
            let item = coordinator?.selectedClipVaultItem {
+            let clipText = Self.formatClipContext(item)
+            let isPrivate = Self.isPrivateClip(item, formattedContext: clipText)
             return DonutContextEnvelope(
                 hostID: .focal,
-                privacy: .standard,
-                preferredSlot: trigger == .commandOrb ? .fast : .balanced,
-                selectionText: Self.formatClipContext(item),
+                privacy: isPrivate ? .localOnly : .standard,
+                preferredSlot: isPrivate ? .local : (trigger == .commandOrb ? .fast : .balanced),
+                selectionText: clipText,
                 metadata: [
                     "mode": "clip_analysis",
                     "contextTitle": "摘录：\(item.title)",
@@ -132,10 +134,22 @@ public final class FocalDonutHostAdapter: DonutHostAdapter {
         )
     }
 
+    public static func containsPrivacyMarker(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lower.contains("#private") || lower.contains("@local")
+    }
+
+    public static func isPrivateClip(_ item: ClipVaultItem, formattedContext: String? = nil) -> Bool {
+        let privateTags: Set<String> = ["#private", "@local", "private", "local"]
+        if item.tags.contains(where: { privateTags.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }) {
+            return true
+        }
+        return containsPrivacyMarker(formattedContext ?? formatClipContext(item))
+    }
+
     public static func isPrivateTask(_ task: TaskNode) -> Bool {
         if task.meta.requiresPrivacyCircuitBreaker { return true }
-        let combined = (task.rawLine + " " + task.title).lowercased()
-        return combined.contains("#private") || combined.contains("@local")
+        return containsPrivacyMarker(task.rawLine + " " + task.title)
     }
 
     public static func extractTaskLines(from raw: String) -> [String] {

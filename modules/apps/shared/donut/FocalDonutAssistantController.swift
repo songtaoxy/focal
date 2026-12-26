@@ -20,6 +20,9 @@ public final class FocalDonutAssistantController: ObservableObject {
     @Published public var privacy: DonutPrivacyLevel = .standard
     @Published public var capturedSelection = ""
     @Published public var capturedAnchorID: String?
+    @Published public var isContextDetached = false
+    @Published public var detachedSelectionSnapshot: String?
+    @Published public var startsWithDetachedContext: Bool
     @Published public var contextBadge: DonutDrawerContextBadge?
     @Published public var messages: [DonutDrawerMessage] = []
     @Published public var isStreaming = false
@@ -29,16 +32,36 @@ public final class FocalDonutAssistantController: ObservableObject {
     weak var coordinator: AppCoordinator?
     let store: FocalDonutStore
     let hostAdapter: FocalDonutHostAdapter
+    let explicitDocumentKey: String?
+    let sessionArchive: DonutSessionArchive
+    var activeSessionID: UUID?
+    var persistedMessageIDs: Set<UUID> = []
+    var lastObservedFocusSignature: String?
+    var lastObservedWorkspaceKey: String?
+    var cancellables: Set<AnyCancellable> = []
     var streamTask: Task<Void, Never>?
     var activeAssistantID: UUID?
 
-    public init(coordinator: AppCoordinator, store: FocalDonutStore = .shared) {
+    public init(
+        coordinator: AppCoordinator,
+        store: FocalDonutStore = .shared,
+        documentKey: String? = nil,
+        startsWithDetachedContext: Bool = false,
+        sessionArchive: DonutSessionArchive? = nil
+    ) {
         self.coordinator = coordinator
         self.store = store
         self.hostAdapter = FocalDonutHostAdapter(coordinator: coordinator)
+        self.explicitDocumentKey = documentKey
+        self.startsWithDetachedContext = startsWithDetachedContext
+        self.sessionArchive = sessionArchive ?? DonutSessionArchive(rootDirectory: store.storagePaths.sessionsDirectory)
         self.selectedSlot = store.embeddedConfig.defaultSlot
         self.selectedModelRef = store.selectedModelRef
         self.selectedThinkingEffort = store.selectedThinkingEffort
+        if startsWithDetachedContext {
+            applyInitialDetachedState()
+        }
+        setupFocusObservation()
     }
 
     public var orbConfiguration: DonutCommandOrbConfiguration {
@@ -59,7 +82,10 @@ public final class FocalDonutAssistantController: ObservableObject {
         guard isDrawerPresented != presented else { return }
         isDrawerPresented = presented
         if presented {
-            Task { await refreshContext(trigger: .drawer) }
+            Task {
+                await handleDrawerOpened()
+                await refreshContext(trigger: .drawer)
+            }
         }
     }
 
@@ -78,6 +104,7 @@ public final class FocalDonutAssistantController: ObservableObject {
     }
 
     public func refreshContext(trigger: DonutTrigger) async {
+        guard !isContextDetached else { return }
         orbState = .capturing
         defer {
             if !isStreaming {
@@ -121,9 +148,12 @@ public final class FocalDonutAssistantController: ObservableObject {
         }
         cancelActiveStreamOnly()
         let history = Self.buildHistoryMessages(from: messages)
+        let userID = UUID()
         let assistantID = UUID()
-        messages.append(DonutDrawerMessage(role: .user, content: trimmed.isEmpty ? (skill?.name ?? "") : trimmed))
-        messages.append(DonutDrawerMessage(id: assistantID, role: .assistant, content: "", isStreaming: true, originalSelection: capturedSelection))
+        let userContentText = trimmed.isEmpty ? (skill?.name ?? "") : trimmed
+        let snapshotSelection = isContextDetached ? "" : capturedSelection
+        messages.append(DonutDrawerMessage(id: userID, role: .user, content: userContentText))
+        messages.append(DonutDrawerMessage(id: assistantID, role: .assistant, content: "", isStreaming: true, originalSelection: snapshotSelection))
         activeAssistantID = assistantID
         isStreaming = true
         errorMessage = nil
@@ -131,6 +161,7 @@ public final class FocalDonutAssistantController: ObservableObject {
         let trigger: DonutTrigger = fromOrb ? .commandOrb : .drawer
         streamTask = Task { [weak self] in
             await self?.executeStreamingChat(
+                userMessageID: userID,
                 assistantID: assistantID,
                 prompt: trimmed,
                 modelRef: modelRef,
@@ -150,10 +181,7 @@ public final class FocalDonutAssistantController: ObservableObject {
     }
 
     public func clearConversation() {
-        cancelActiveStreamOnly()
-        messages.removeAll()
-        statusMessage = nil
-        errorMessage = nil
+        resetSessionMemory()
     }
 
     public func applyProposal(_ proposal: DonutWriteProposal) {

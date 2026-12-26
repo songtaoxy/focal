@@ -1,4 +1,5 @@
 import Foundation
+import FocalCore
 import DonutKit
 
 /// Streaming chat execution, privacy circuit breaker handling, message mutations, and prompt builders.
@@ -15,6 +16,7 @@ extension FocalDonutAssistantController {
     }
 
     func executeStreamingChat(
+        userMessageID: UUID,
         assistantID: UUID,
         prompt: String,
         modelRef: DonutModelRef?,
@@ -25,28 +27,39 @@ extension FocalDonutAssistantController {
         await refreshContext(trigger: trigger)
         guard !Task.isCancelled, activeAssistantID == assistantID else { return }
 
-        let effectiveSlot: DonutSlot = privacy == .localOnly ? .local : selectedSlot
+        let detached = isContextDetached
+        let activeSelection = detached ? "" : capturedSelection
+        let contextKind: DonutDrawerContextKind = detached ? .global : (contextBadge?.kind ?? .global)
+        let basePrivate = !detached && privacy == .localOnly
+        let privacyProbeText = detached ? prompt : [activeSelection, prompt].filter { !$0.isEmpty }.joined(separator: "\n")
+        let hasMarker = FocalDonutHostAdapter.containsPrivacyMarker(privacyProbeText)
+        let requiresLocal = basePrivate || hasMarker
+
+        let effectiveSlot: DonutSlot = requiresLocal ? .local : selectedSlot
         let effort = selectedThinkingEffort
-        let isWriteback = skill.map { Self.writebackSkillIDs.contains($0.id) } ?? false
-        let isPatch = skill?.id == "focal.title-polish" || capturedAnchorID != nil
+        let isWriteback = Self.isWritebackSkill(skill)
+        let isPatch = !detached && (skill?.id == "focal.title-polish" || capturedAnchorID != nil)
         orbState = (effectiveSlot == .reasoning || effort == .high || effort == .extraHigh) ? .reasoning : .streaming
 
-        let system = Self.buildSystemPrompt(
-            skill: skill,
-            contextKind: contextBadge?.kind ?? .global,
-            isWriteback: isWriteback,
-            isPatch: isPatch
+        let writeBackMode = Self.writeBackModeDescription(isWriteback: isWriteback, isPatch: isPatch)
+        let contextSummary = Self.contextSummaryDescription(for: contextKind)
+        let system = DonutPromptComposer.composeSystemPrompt(
+            instructions: store.instructions,
+            activeSkill: skill,
+            writeBackMode: writeBackMode,
+            contextSummary: contextSummary
         )
-        let userContent = Self.buildUserPrompt(prompt: prompt, selection: capturedSelection, skill: skill)
+        let userContent = Self.buildUserPrompt(prompt: prompt, selection: activeSelection, skill: skill)
         let reqMessages = [DonutMessage(role: .system, content: system)] + history + [DonutMessage(role: .user, content: userContent)]
+        let requestedModel = modelRef ?? selectedModelRef ?? store.selectedModelRef
         let request = DonutChatRequest(
             hostAppID: DonutHostID.focal.rawValue,
             slot: effectiveSlot,
             messages: reqMessages,
             stream: true,
-            privacyTags: privacy == .localOnly ? ["private"] : [],
-            localOnly: privacy == .localOnly,
-            preferredModel: modelRef ?? selectedModelRef ?? store.selectedModelRef,
+            privacyTags: requiresLocal ? ["private"] : [],
+            localOnly: requiresLocal,
+            preferredModel: requiresLocal ? nil : requestedModel,
             thinkingEffort: effort
         )
 
@@ -54,15 +67,27 @@ extension FocalDonutAssistantController {
         var reasoning = ""
         var modelID: String?
         var usage: DonutTokenUsage?
+        var privacyBlocked = false
         defer {
             if activeAssistantID == assistantID {
                 streamTask = nil
                 activeAssistantID = nil
                 isStreaming = false
-                orbState = privacy == .localOnly ? .blocked : .idle
+                orbState = (privacy == .localOnly || privacyBlocked) ? .blocked : .idle
             }
         }
         do {
+            if requiresLocal {
+                if !store.allowLocalForPrivate {
+                    let breaker = FocalCore.PrivacyCircuitBreaker()
+                    try breaker.ensureAllowed(
+                        text: privacyProbeText,
+                        tags: basePrivate ? ["#private"] : [],
+                        isPrivate: basePrivate
+                    )
+                }
+                try await DonutAIProviderAdapter.validateLocalSlotEndpoint(router: store.router)
+            }
             for try await event in try await store.engine.streamChat(request) {
                 if Task.isCancelled { throw CancellationError() }
                 switch event {
@@ -102,12 +127,17 @@ extension FocalDonutAssistantController {
                 let total = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0)
                 statusMessage = total > 0 ? "由 \(modelID) 生成 · \(total) tok" : "由 \(modelID) 生成"
             }
+            let turnMessages = messages.filter { $0.id == userMessageID || $0.id == assistantID }
+            await persistSessionMessagesIfNeeded(turnMessages)
         } catch is CancellationError {
             guard activeAssistantID == assistantID else { return }
             updateAssistant(assistantID, content: content, reasoning: reasoning, modelID: modelID, isStreaming: false)
         } catch {
             guard activeAssistantID == assistantID else { return }
-            if privacy == .localOnly { orbState = .blocked }
+            if requiresLocal || error is AIPrivacyError {
+                privacyBlocked = true
+                orbState = .blocked
+            }
             errorMessage = error.localizedDescription
             let fallback = content.isEmpty ? "请求失败：\(error.localizedDescription)" : content
             updateAssistant(assistantID, content: fallback, reasoning: reasoning, modelID: modelID, isError: true, isStreaming: false)
@@ -161,28 +191,30 @@ extension FocalDonutAssistantController {
             .map { DonutMessage(role: $0.role, content: $0.content) }
     }
 
-    static func buildSystemPrompt(
-        skill: DonutSkill?,
-        contextKind: DonutDrawerContextKind,
-        isWriteback: Bool,
-        isPatch: Bool
-    ) -> String {
-        let base: String
-        if isWriteback {
-            base = isPatch
-                ? "你是 Focal 任务助手。请仅输出修改后的单行任务标题与标签文本，不要包含代码块或多余解释。"
-                : "你是 Focal 任务助手。请将结果输出为 Markdown 待办行（每行以 `- [ ] ` 开头），不要包含代码块或多余解释。"
-        } else {
-            switch contextKind {
-            case .excerpt:
-                base = "你是 Focal 阅读与知识助手。请结合当前摘录上下文，用自然、清晰、简洁的中文直接回答或分析用户问题。除非用户明确要求，不要输出 `- [ ] ` 待办格式。"
-            case .task:
-                base = "你是 Focal 任务分析助手。请结合当前任务上下文，用自然、清晰、简洁的中文回答用户问题、梳理思路或给出风险建议。不要强行输出 `- [ ] ` 待办格式。"
-            case .global:
-                base = "你是 Focal 智能助手。请用自然、清晰、简洁的中文直接回答用户问题。不要强行输出 `- [ ] ` 待办格式。"
-            }
+    static func isWritebackSkill(_ skill: DonutSkill?) -> Bool {
+        guard let skill else { return false }
+        if writebackSkillIDs.contains(skill.id) { return true }
+        return skill.tags.contains {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "writeback"
         }
-        return skill.map { "\(base)\n技能指令：\($0.instructions)" } ?? base
+    }
+
+    static func writeBackModeDescription(isWriteback: Bool, isPatch: Bool) -> String? {
+        guard isWriteback else { return nil }
+        return isPatch
+            ? "patch_task — 仅输出修改后的单行任务标题与标签文本，不要包含代码块或多余解释。"
+            : "create_tasks — 将结果输出为 Markdown 待办行（每行以 `- [ ] ` 开头），不要包含代码块或多余解释。"
+    }
+
+    static func contextSummaryDescription(for contextKind: DonutDrawerContextKind) -> String {
+        switch contextKind {
+        case .excerpt:
+            return "当前为摘录分析模式（excerpt）。请结合当前摘录回答或分析，除非用户明确要求，不要输出 `- [ ] ` 待办格式。"
+        case .task:
+            return "当前为任务分析模式（task）。请结合当前任务梳理思路或给出风险建议，除非进入写回模式，不要强行输出 `- [ ] ` 待办格式。"
+        case .global:
+            return "当前为全局对话模式（global）。"
+        }
     }
 
     static func buildUserPrompt(prompt: String, selection: String, skill: DonutSkill?) -> String {
