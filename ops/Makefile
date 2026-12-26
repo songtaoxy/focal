@@ -3,6 +3,8 @@ GENERATED_DIR := $(REPO_ROOT)/ops/.generated
 CONFIG ?= debug
 CLI_BIN_DIR ?= $(HOME)/.local/bin
 DONUT_ROOT ?= $(shell if [ -d "$(REPO_ROOT)/../donut/modules" ]; then cd "$(REPO_ROOT)/../donut" && pwd; elif [ -d "$(REPO_ROOT)/../../../donut/modules" ]; then cd "$(REPO_ROOT)/../../../donut" && pwd; fi)
+MTABLE_ROOT ?= $(shell if [ -f "$(REPO_ROOT)/../mtable/Package.swift" ]; then cd "$(REPO_ROOT)/../mtable" && pwd; elif [ -f "$(REPO_ROOT)/../../../mtable/Package.swift" ]; then cd "$(REPO_ROOT)/../../../mtable" && pwd; fi)
+VELLUM_ROOT ?= $(shell if [ -f "$(REPO_ROOT)/../vellum/Package.swift" ]; then cd "$(REPO_ROOT)/../vellum" && pwd; elif [ -f "$(REPO_ROOT)/../../../vellum/Package.swift" ]; then cd "$(REPO_ROOT)/../../../vellum" && pwd; fi)
 
 .PHONY: lint test-core generate verify build-mac-clt build-mac build-ios build start stop clean install-cli clean-generated
 
@@ -17,8 +19,18 @@ generate:
 		echo "Error: Donut repository not found (set DONUT_ROOT=/path/to/donut)." >&2; \
 		exit 1; \
 	fi
+	@if [ -z "$(MTABLE_ROOT)" ] || [ ! -f "$(MTABLE_ROOT)/Package.swift" ]; then \
+		echo "Error: MTable repository not found (set MTABLE_ROOT=/path/to/mtable)." >&2; \
+		exit 1; \
+	fi
+	@if [ -z "$(VELLUM_ROOT)" ] || [ ! -f "$(VELLUM_ROOT)/Package.swift" ]; then \
+		echo "Error: Vellum repository not found (set VELLUM_ROOT=/path/to/vellum)." >&2; \
+		exit 1; \
+	fi
 	mkdir -p "$(GENERATED_DIR)"
 	ln -sfn "$(DONUT_ROOT)" "$(GENERATED_DIR)/DonutPkg"
+	ln -sfn "$(MTABLE_ROOT)" "$(GENERATED_DIR)/MTablePkg"
+	ln -sfn "$(VELLUM_ROOT)" "$(GENERATED_DIR)/VellumPkg"
 	swift "$(REPO_ROOT)/ops/release/FocalIcon.swift" "$(GENERATED_DIR)/Focal.xcassets"
 	xcodegen generate --spec "$(REPO_ROOT)/ops/xcodegen/project.yml" --project "$(GENERATED_DIR)"
 

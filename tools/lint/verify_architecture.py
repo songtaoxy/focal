@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Set, Tuple
+from typing import List, Optional, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ALLOWED_ROOT_ENTRIES: Set[str] = {
@@ -62,6 +62,20 @@ DESIGN_FORBIDDEN_IMPORTS: Set[str] = {
     "DonutContext",
     "DonutUI",
     "DonutKit",
+}
+BRIDGE_ALLOWED_IMPORTS: Set[str] = {
+    "Foundation",
+    "CryptoKit",
+    "SQLite3",
+    "FocalCore",
+    "MTableKernel",
+}
+BRIDGE_FORBIDDEN_IMPORTS: Set[str] = {
+    "AppKit",
+    "UIKit",
+    "SwiftUI",
+    "MTableSurface",
+    "MTableMacWorkbench",
 }
 IMPORT_RE = re.compile(r"^\s*(?:@testable\s+)?import\s+(?:[a-z]+\s+)?([A-Za-z_][A-Za-z0-9_]*)")
 
@@ -171,19 +185,31 @@ def check_swift_files(violations: List[str]) -> Tuple[int, int]:
 
             rel_parts = rel.parts
             forbidden: Set[str] = set()
+            allowed: Optional[Set[str]] = None
             if len(rel_parts) >= 2 and rel_parts[1] == "core":
                 forbidden |= CORE_FORBIDDEN_IMPORTS
                 if len(rel_parts) >= 3 and rel_parts[2] == "domain":
                     forbidden |= DOMAIN_FORBIDDEN_IMPORTS
             elif len(rel_parts) >= 2 and rel_parts[1] == "design":
                 forbidden |= DESIGN_FORBIDDEN_IMPORTS
+            elif len(rel_parts) >= 2 and rel_parts[1] == "bridge":
+                forbidden |= BRIDGE_FORBIDDEN_IMPORTS
+                allowed = BRIDGE_ALLOWED_IMPORTS
 
-            if forbidden:
+            if forbidden or allowed is not None:
                 for idx, line in enumerate(content.splitlines(), start=1):
                     match = IMPORT_RE.match(line)
-                    if match and match.group(1) in forbidden:
+                    if not match:
+                        continue
+                    mod = match.group(1)
+                    if mod in forbidden:
                         violations.append(
-                            f"[IMPORT] {rel}:{idx} imports forbidden module '{match.group(1)}'"
+                            f"[IMPORT] {rel}:{idx} imports forbidden module '{mod}'"
+                        )
+                    elif allowed is not None and mod not in allowed:
+                        violations.append(
+                            f"[IMPORT] {rel}:{idx} imports disallowed bridge module '{mod}' "
+                            f"(allowed: {', '.join(sorted(allowed))})"
                         )
 
     return checked, max_effective_seen

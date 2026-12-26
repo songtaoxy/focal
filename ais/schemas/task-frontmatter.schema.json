@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://focal.local/schemas/task-frontmatter.schema.json",
-  "title": "Focal Task Frontmatter Specification (YAML v2)",
-  "description": "Schema contract for task: Y Markdown Frontmatter across L0/L1/L2 and 9 semantic domains. Keys use lowercase snake_case; project_id and parent_id are orthogonal; unknown top-level keys pass through losslessly.",
-  "x-focal-schema-version": 2,
+  "title": "Focal Task Frontmatter Specification (YAML v3)",
+  "description": "Schema contract for task: Y Markdown Frontmatter (v3) across L0/L1/L2 and 9 semantic domains. Keys use lowercase snake_case; supports MTable uniqueID and legacy 6-char Crockford IDs; adds optional phone/email/geo/artifact_path mapping keys; project_id and parent_id are orthogonal; unknown top-level keys pass through losslessly.",
+  "x-focal-schema-version": 3,
   "x-focal-header-budget-bytes": 1024,
   "x-focal-header-priority-keys": [
     "task",
@@ -41,12 +41,12 @@
     "schema_v": {
       "type": "integer",
       "minimum": 1,
-      "default": 2,
-      "description": "L2 [A] 头规范版本；缺省视为 1。"
+      "default": 3,
+      "description": "L2 [A] 头规范版本；缺省视为 1，新建记录写入 3。"
     },
     "id": {
-      "$ref": "#/$defs/crockfordId6",
-      "description": "L0 [A] 6 位小写 Crockford Base32 不可变内部锚点；缺省时扫描自动自愈注入。"
+      "$ref": "#/$defs/taskOrProjectId",
+      "description": "L0 [A] 不可变内部锚点；新建写入 MTable uniqueID，平滑兼容存量 6 位小写 Crockford Base32 ID。"
     },
     "code": {
       "type": "string",
@@ -251,9 +251,9 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "$ref": "#/$defs/crockfordId6"
+        "$ref": "#/$defs/taskOrProjectId"
       },
-      "description": "L2 [H] 单向前置依赖任务 id 列表；反向 blocks 由 SQLite 索引派生。"
+      "description": "L2 [H] 单向前置依赖任务 id 列表（兼容 MTable uniqueID 与 6 位 Crockford ID）；反向 blocks 由索引派生。"
     },
     "blocked_reason": {
       "type": "string",
@@ -296,6 +296,80 @@
       "type": "string",
       "description": "L2 [I] 外部系统关联号或链接标识（如 JIRA-1284、PR#312）。"
     },
+    "artifact_path": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "required": [
+            "p"
+          ],
+          "properties": {
+            "p": {
+              "type": "string",
+              "minLength": 1
+            },
+            "k": {
+              "type": "string",
+              "enum": [
+                "f",
+                "d",
+                "u"
+              ]
+            },
+            "n": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      ],
+      "description": "L2 [I] 交付物文件或目录路径（纯路径字符串或紧凑 JSON {p,k,n}），映射 MTable col_artifact_path。"
+    },
+    "phone": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L2 [I] 联系手机号（柔性 E.164 校验），映射 MTable col_phone。"
+    },
+    "email": {
+      "type": "string",
+      "minLength": 1,
+      "description": "L2 [I] 联系邮箱，映射 MTable col_email。"
+    },
+    "geo": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "properties": {
+            "l": {
+              "type": "string"
+            },
+            "a": {
+              "type": "string"
+            },
+            "lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "lng": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            }
+          },
+          "additionalProperties": true
+        }
+      ],
+      "description": "L2 [I] 地理位置（地址文本或紧凑 JSON {l,a,lat,lng}），映射 MTable col_geo。"
+    },
     "archived_from": {
       "type": "string",
       "description": "L2 [I] 冷归档迁入 archive/YYYY-MM/ 前的原始项目路径。"
@@ -323,6 +397,20 @@
       "type": "string",
       "pattern": "^[0-9a-hjkmnp-tv-z]{6}$"
     },
+    "mtableUniqueId": {
+      "type": "string",
+      "pattern": "^[A-Z0-9_-]{0,12}\\d{17}-[A-Z0-9]{2,6}-[0-9A-HJKMNP-TV-Z]{3}$"
+    },
+    "taskOrProjectId": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/mtableUniqueId"
+        },
+        {
+          "$ref": "#/$defs/crockfordId6"
+        }
+      ]
+    },
     "optionalProjectId": {
       "oneOf": [
         {
@@ -330,7 +418,7 @@
           "const": ""
         },
         {
-          "$ref": "#/$defs/crockfordId6"
+          "$ref": "#/$defs/taskOrProjectId"
         }
       ]
     },
@@ -341,7 +429,7 @@
           "const": ""
         },
         {
-          "$ref": "#/$defs/crockfordId6"
+          "$ref": "#/$defs/taskOrProjectId"
         }
       ]
     },

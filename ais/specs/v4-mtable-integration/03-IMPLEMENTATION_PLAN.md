@@ -15,7 +15,7 @@
 ```json
 {
   "plan": "4.0",
-  "revision": 3,
+  "revision": 4,
   "frozenAt": "2026-12-26T14:25:00+09:00",
   "stages": {
     "F00": {
@@ -48,6 +48,30 @@
       "reason": "",
       "nextAction": "Complete F01 in /Users/songtao/githubs/mtable, then enter F03 in /Users/songtao/githubs/focal."
     },
+    "F01": {
+      "status": "done",
+      "step": "done",
+      "owner": "mtable-f01-foundation",
+      "updatedAt": "2026-12-26T15:12:00+08:00",
+      "baseline": {
+        "mtable": "main@7cf1f6b"
+      },
+      "changed": [
+        "mtable/modules/core/kernel/src/storage/SidecarLocationPolicy.swift",
+        "mtable/modules/core/kernel/src/storage/PathResolutionChain.swift",
+        "mtable/modules/editor/mac-workbench/src/*",
+        "mtable/modules/editor/form-ui/src/*"
+      ],
+      "history": [
+        "Merged into mtable main@7cf1f6b (3a21d1c + 7cf1f6b): SidecarLocationPolicy, PathResolutionChain, MTableMacWorkbench, and cross-platform MTableFormUI; excludes uncommitted Contract 08 WIP in mtable working tree"
+      ],
+      "evidence": [
+        "mtable main@7cf1f6b verified with SidecarLocationPolicy/PathResolutionChain/MTableMacWorkbench/MTableFormUI merged (Contract 08 WIP excluded)"
+      ],
+      "rollback": "Revert merge commits 7cf1f6b and 3a21d1c in /Users/songtao/githubs/mtable.",
+      "reason": "",
+      "nextAction": "Proceed with F03.A dual-engine build assembly and bridge layer in /Users/songtao/githubs/focal."
+    },
     "F02": {
       "status": "done",
       "step": "done",
@@ -73,7 +97,7 @@
       "nextAction": "Consume VellumLite in focal F03/F06/F07."
     }
   },
-  "next": "F01.A"
+  "next": "F03.A"
 }
 ```
 
