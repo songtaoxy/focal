@@ -3,85 +3,218 @@ import FocalCore
 import FocalDesign
 import SwiftUI
 
-/// Renders the active Focus List summary bar, project tree, and task rows on iOS.
+/// Renders the iOS Focus List from `MTableKernel` projections (with legacy snapshot fallback)
+/// and opens `FocalRecordFormSheet` whenever any row is tapped.
 struct iOSFocusTaskListSection: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject var mtableSession: iOSFocalMTableSession
     @Environment(\.colorScheme) private var colorScheme
+    @State private var quickTodoTitle = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let snapshot = coordinator.snapshot,
-               coordinator.selectedViewSpec?.showLeafRollup != false {
-                SurfaceCard(tier: .tier1, padding: 14) {
-                    LeafRollupBar(
-                        estimatedMinutes: snapshot.totalRollup.estimatedMinutesSum,
-                        actualMinutes: snapshot.totalRollup.actualMinutesSum,
-                        completedCount: snapshot.totalRollup.doneLeafCount,
-                        totalCount: snapshot.totalRollup.leafCount,
-                        label: "专注汇总",
-                        weightedProgressPercent: snapshot.totalRollup.weightedProgress
-                    )
+            if mtableSession.isReady {
+                quickTodoBar
+                if let err = mtableSession.lastError, !err.isEmpty {
+                    SurfaceCard(tier: .tier2, padding: 10) {
+                        Text(err).font(FocalTypography.caption).foregroundStyle(FocalColorPalette.statusBlocked.color)
+                    }
+                }
+                if mtableSession.pendingICloudCount > 0 {
+                    SurfaceCard(tier: .tier2, padding: 10) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("\(mtableSession.pendingICloudCount) 份原文正在从 iCloud 下载，完成后自动刷新")
+                                .font(FocalTypography.caption)
+                                .foregroundStyle(FocalColorPalette.secondaryText.color)
+                        }
+                    }
                 }
             }
 
-            let allTasks = coordinator.snapshot?.tasks ?? []
-            iOSProjectTreeSection(
-                coordinator: coordinator,
-                nodes: coordinator.projectHierarchy(for: allTasks)
-            )
-            let tasks = coordinator.filteredTasksBySelectedProject(allTasks)
-            if tasks.isEmpty {
-                SurfaceCard(tier: .tier1, padding: 18) {
-                    Text("当前视图暂无任务。")
-                        .font(FocalTypography.body)
-                        .foregroundStyle(FocalColorPalette.secondaryText.color)
+            let visibleGroups = mtableSession.visibleGroups(includePrivate: coordinator.includePrivate)
+            if mtableSession.isReady && !mtableSession.allRows.isEmpty {
+                mtableSummaryBar
+                if visibleGroups.isEmpty {
+                    SurfaceCard(tier: .tier1, padding: 18) {
+                        Text("当前筛选条件下暂无可见任务。").font(FocalTypography.body).foregroundStyle(FocalColorPalette.secondaryText.color)
+                    }
+                } else {
+                    ForEach(visibleGroups) { group in
+                        mtableGroupCard(group)
+                    }
                 }
             } else {
-                SurfaceCard(tier: .tier1, padding: 12) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(tasks) { task in
-                            taskRow(task)
-                        }
-                    }
+                legacyFallbackSection
+            }
+        }
+    }
+
+    private var quickTodoBar: some View {
+        SurfaceCard(tier: .tier1, padding: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle")
+                    .foregroundStyle(FocalColorPalette.accent.color)
+                TextField("快速添加轻量待办（直存 focal.mtable）…", text: $quickTodoTitle)
+                    .font(FocalTypography.body)
+                    .submitLabel(.done)
+                    .onSubmit(submitQuickTodo)
+                if !quickTodoTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("添加", action: submitQuickTodo)
+                        .font(FocalTypography.caption)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
                 }
             }
         }
     }
 
-    private func taskRow(_ task: TaskNode) -> some View {
-        let isHighlighted = coordinator.highlightedTaskAnchor == task.anchorID
-        return HStack(spacing: 10) {
-            TaskStatusGlyph(status: task.status, size: 20) { nextStatus in
-                Task {
-                    await coordinator.toggleTaskStatus(anchorID: task.anchorID, to: nextStatus)
+    private var mtableSummaryBar: some View {
+        SurfaceCard(tier: .tier1, padding: 14) {
+            LeafRollupBar(
+                estimatedMinutes: mtableSession.summary.estimatedMinutes,
+                actualMinutes: mtableSession.summary.actualMinutes,
+                completedCount: mtableSession.summary.doneCount,
+                totalCount: mtableSession.summary.totalCount,
+                label: "专注汇总",
+                weightedProgressPercent: mtableSession.summary.weightedProgressPercent
+            )
+        }
+    }
+
+    private func mtableGroupCard(_ group: iOSFocalTaskGroup) -> some View {
+        SurfaceCard(tier: .tier1, padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(group.title)
+                        .font(FocalTypography.bodyMedium)
+                        .foregroundStyle(FocalColorPalette.primaryText.color)
+                    Spacer()
+                    BorderlessPill(
+                        text: "\(group.doneCount)/\(group.totalCount) · \(group.weightedProgressPercent)%",
+                        tint: FocalColorPalette.accent.color,
+                        isMonospacedNumeric: true,
+                        horizontalPadding: 6,
+                        verticalPadding: 2
+                    )
+                }
+                ForEach(group.items) { row in
+                    mtableRow(row)
                 }
             }
+        }
+    }
+
+    private func mtableRow(_ row: iOSFocalTaskRow) -> some View {
+        let isHighlighted = mtableSession.activeDetailRowID == row.id && mtableSession.isDetailSheetPresented
+        return HStack(spacing: 10) {
+            TaskStatusGlyph(status: row.status, size: 20) { nextStatus in
+                Task { await mtableSession.setRowStatus(rowID: row.id, to: nextStatus) }
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(task.title)
+                Text(row.title)
                     .font(FocalTypography.body)
                     .foregroundStyle(
-                        task.status == .done || task.status == .canceled
+                        row.status == .done || row.status == .canceled
                             ? FocalColorPalette.tertiaryText.color
                             : FocalColorPalette.primaryText.color
                     )
-                    .strikethrough(task.status == .done || task.status == .canceled)
-                if hasBadges(for: task) {
-                    badgeRow(for: task)
-                }
+                    .strikethrough(row.status == .done || row.status == .canceled)
+                mtableBadgeRow(for: row)
             }
             Spacer(minLength: 4)
-            if task.meta.isPrivate {
-                BorderlessPill.tag("#private")
+            if row.isICloudDownloading {
+                Image(systemName: "icloud.and.arrow.down")
+                    .font(.caption)
+                    .foregroundStyle(FocalColorPalette.statusDoing.color)
             }
+            if row.isPrivate { BorderlessPill.tag("#private") }
         }
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(
-                    isHighlighted
-                        ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.18 : 0.12)
-                        : Color.clear
+                .fill(isHighlighted ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.18 : 0.12) : .clear)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            FocalHaptics.playSelectionTick()
+            Task { await mtableSession.openDetail(for: row.id) }
+        }
+    }
+
+    private func mtableBadgeRow(for row: iOSFocalTaskRow) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                if let priority = row.priority { BorderlessPill.priority(priority) }
+                if row.progress > 0 {
+                    BorderlessPill(
+                        text: "\(row.progress)%",
+                        tint: row.progress >= 100 ? FocalColorPalette.statusDone.color : FocalColorPalette.statusDoing.color,
+                        isMonospacedNumeric: true, horizontalPadding: 5, verticalPadding: 1
+                    )
+                }
+                if let due = row.due {
+                    BorderlessPill(text: due, systemImage: "calendar", tint: FocalColorPalette.priorityP1.color, isMonospacedNumeric: true, horizontalPadding: 5, verticalPadding: 1)
+                }
+                if row.sourcePath == nil {
+                    BorderlessPill(text: "轻量", tint: FocalColorPalette.neutralTag.color, horizontalPadding: 5, verticalPadding: 1)
+                }
+                if row.hasChildren {
+                    BorderlessPill(text: "父项", tint: FocalColorPalette.localFence.color, horizontalPadding: 5, verticalPadding: 1)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var legacyFallbackSection: some View {
+        if let snapshot = coordinator.snapshot,
+           coordinator.selectedViewSpec?.showLeafRollup != false {
+            SurfaceCard(tier: .tier1, padding: 14) {
+                LeafRollupBar(
+                    estimatedMinutes: snapshot.totalRollup.estimatedMinutesSum,
+                    actualMinutes: snapshot.totalRollup.actualMinutesSum,
+                    completedCount: snapshot.totalRollup.doneLeafCount,
+                    totalCount: snapshot.totalRollup.leafCount,
+                    label: "专注汇总",
+                    weightedProgressPercent: snapshot.totalRollup.weightedProgress
                 )
+            }
+        }
+        let allTasks = coordinator.snapshot?.tasks ?? []
+        iOSProjectTreeSection(coordinator: coordinator, nodes: coordinator.projectHierarchy(for: allTasks))
+        let tasks = coordinator.filteredTasksBySelectedProject(allTasks)
+        if tasks.isEmpty {
+            SurfaceCard(tier: .tier1, padding: 18) {
+                Text("当前视图暂无任务。").font(FocalTypography.body).foregroundStyle(FocalColorPalette.secondaryText.color)
+            }
+        } else {
+            SurfaceCard(tier: .tier1, padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(tasks) { task in legacyTaskRow(task) }
+                }
+            }
+        }
+    }
+
+    private func legacyTaskRow(_ task: TaskNode) -> some View {
+        let isHighlighted = coordinator.highlightedTaskAnchor == task.anchorID
+        return HStack(spacing: 10) {
+            TaskStatusGlyph(status: task.status, size: 20) { nextStatus in
+                Task { await coordinator.toggleTaskStatus(anchorID: task.anchorID, to: nextStatus) }
+            }
+            Text(task.title)
+                .font(FocalTypography.body)
+                .foregroundStyle(task.status == .done || task.status == .canceled ? FocalColorPalette.tertiaryText.color : FocalColorPalette.primaryText.color)
+                .strikethrough(task.status == .done || task.status == .canceled)
+            Spacer(minLength: 4)
+            if task.meta.isPrivate { BorderlessPill.tag("#private") }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isHighlighted ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.18 : 0.12) : .clear)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -90,102 +223,11 @@ struct iOSFocusTaskListSection: View {
         }
     }
 
-    private func hasBadges(for task: TaskNode) -> Bool {
-        if task.meta.priority != nil { return true }
-        guard let mgmt = task.meta.management else { return false }
-        return nonEmpty(mgmt.code) != nil || mgmt.type != nil ||
-            nonEmpty(mgmt.owner) != nil || mgmt.progress != nil || mgmt.risk != nil
-    }
-
-    private func badgeRow(for task: TaskNode) -> some View {
-        let mgmt = task.meta.management
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                if let priority = task.meta.priority {
-                    BorderlessPill.priority(priority)
-                }
-                if let code = nonEmpty(mgmt?.code) {
-                    BorderlessPill(
-                        text: code,
-                        tint: FocalColorPalette.secondaryText.color,
-                        isMonospacedNumeric: true,
-                        horizontalPadding: 5,
-                        verticalPadding: 1
-                    )
-                }
-                if let type = mgmt?.type {
-                    BorderlessPill(
-                        text: type.rawValue,
-                        tint: Self.typeTint(for: type),
-                        horizontalPadding: 5,
-                        verticalPadding: 1
-                    )
-                }
-                if let owner = nonEmpty(mgmt?.owner) {
-                    BorderlessPill(
-                        text: owner,
-                        tint: FocalColorPalette.tagColor(for: owner),
-                        horizontalPadding: 5,
-                        verticalPadding: 1
-                    )
-                }
-                if let rawProgress = mgmt?.progress {
-                    let value = TaskManagementMeta.clampProgress(rawProgress)
-                    BorderlessPill(
-                        text: "\(value)%",
-                        tint: Self.progressTint(for: value, status: task.status),
-                        isMonospacedNumeric: true,
-                        horizontalPadding: 5,
-                        verticalPadding: 1
-                    )
-                }
-                if let risk = mgmt?.risk {
-                    BorderlessPill(
-                        text: risk.rawValue,
-                        tint: Self.riskTint(for: risk),
-                        horizontalPadding: 5,
-                        verticalPadding: 1
-                    )
-                }
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func nonEmpty(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
-    }
-
-    private static func typeTint(for type: TaskKindType) -> Color {
-        switch type {
-        case .epic: return FocalColorPalette.privateFence.color
-        case .milestone: return FocalColorPalette.priorityP1.color
-        case .feature: return FocalColorPalette.statusDoing.color
-        case .task: return FocalColorPalette.neutralTag.color
-        case .bug: return FocalColorPalette.statusBlocked.color
-        case .research: return FocalColorPalette.localFence.color
-        case .ops: return FocalColorPalette.priorityP2.color
-        case .meeting: return FocalColorPalette.secondaryText.color
-        case .doc: return FocalColorPalette.statusDone.color
-        }
-    }
-
-    private static func riskTint(for risk: RiskLevel) -> Color {
-        switch risk {
-        case .high: return FocalColorPalette.statusBlocked.color
-        case .medium: return FocalColorPalette.priorityP1.color
-        case .low: return FocalColorPalette.statusDone.color
-        }
-    }
-
-    private static func progressTint(for progress: Int, status: TaskStatus) -> Color {
-        if progress >= 100 { return FocalColorPalette.statusDone.color }
-        if status == .blocked { return FocalColorPalette.statusBlocked.color }
-        if status == .canceled { return FocalColorPalette.tertiaryText.color }
-        return progress > 0 ? FocalColorPalette.statusDoing.color : FocalColorPalette.secondaryText.color
+    private func submitQuickTodo() {
+        let text = quickTodoTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        quickTodoTitle = ""
+        Task { _ = await mtableSession.addLightweightTodo(title: text) }
     }
 }
 #endif
