@@ -204,6 +204,19 @@ final class FocalMacMTableSessionController: ObservableObject {
         lastSyncNote = note
     }
 
+    var activeSyncCoordinator: VaultSyncCoordinator? { syncCoordinator }
+
+    func handleRecordFormSynced(rowID: RowID, writeResult: MTableToMDWriteResult?) async {
+        let note: String
+        switch writeResult {
+        case .written(_, let rel, _): note = "已写回：\(rel)"
+        case .deferredICloudPlaceholder: note = "已保存（原文云端同步中）"
+        case .deferredMissingFile: note = "已保存（原文待就绪）"
+        case .unchanged, .skippedNoSourceFile, nil: note = "表单已更新并刷新网格"
+        }
+        await refreshFromBridge(rowID: rowID, note: note)
+    }
+
     private func reloadFromStore(_ coord: VaultSyncCoordinator) async {
         let snap = await coord.store.snapshot
         baseRows = LegacyPackageReader.snapshotRows(snap)

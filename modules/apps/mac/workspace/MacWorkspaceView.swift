@@ -148,8 +148,16 @@ struct MacWorkspaceView: View {
             } else {
                 HStack(spacing: 0) {
                     FocalMacMTableWorkspacePane(controller: mtableController).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let editingAnchor = coordinator.editingTaskAnchor {
-                        Divider(); TaskEditorInspectorView(coordinator: coordinator, anchorID: editingAnchor)
+                    if let selectedRowID = mtableController.selectedRowID {
+                        Divider()
+                        FocalMacRecordInspectorView(
+                            controller: mtableController,
+                            rowID: selectedRowID,
+                            onClose: {
+                                mtableController.selectedRowID = nil
+                                coordinator.dismissTaskEditor()
+                            }
+                        )
                     }
                 }
             }
