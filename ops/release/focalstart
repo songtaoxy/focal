@@ -73,7 +73,7 @@ if [ "$FORCE_BUILD" -eq 1 ] || [ ! -s "$APP_ICON" ] || [ "${SCRIPT_DIR}/FocalIco
 fi
 
 echo "Launching ${APP_DIR}..."
-open -n "$APP_DIR"
+open "$APP_DIR"
 
 sleep 0.3
 NEW_PIDS="$(pgrep -x "$PROCESS_NAME" 2>/dev/null || true)"

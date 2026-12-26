@@ -28,11 +28,12 @@ final class FocalLaunchAtLoginService: ObservableObject {
             setEnabled(true)
         } else {
             let desired = defaults.bool(forKey: Self.userEnabledKey)
-            if desired && !FileManager.default.fileExists(atPath: launchAgentURL.path)
-                && SMAppService.mainApp.status != .enabled {
+            let smStatus = SMAppService.mainApp.status
+            let hasAgent = FileManager.default.fileExists(atPath: launchAgentURL.path)
+            if desired && !hasAgent && smStatus != .enabled {
                 setEnabled(true)
             } else {
-                refreshStatus()
+                applyStatus(smStatus: smStatus, hasAgent: hasAgent)
             }
         }
     }
@@ -48,8 +49,13 @@ final class FocalLaunchAtLoginService: ObservableObject {
     }
 
     func refreshStatus() {
-        let smStatus = SMAppService.mainApp.status
-        let hasAgent = FileManager.default.fileExists(atPath: launchAgentURL.path)
+        applyStatus(
+            smStatus: SMAppService.mainApp.status,
+            hasAgent: FileManager.default.fileExists(atPath: launchAgentURL.path)
+        )
+    }
+
+    private func applyStatus(smStatus: SMAppService.Status, hasAgent: Bool) {
         if smStatus == .enabled {
             isEnabled = true
             statusDescription = "已开启（系统登录项）"

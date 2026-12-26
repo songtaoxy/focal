@@ -72,7 +72,6 @@ public final class InboxTriageDiffStore: ObservableObject {
         self.configuration = configuration
         self.keychainVault = keychainVault
         self.customProvider = provider
-        refreshAPIKeyStatus()
     }
 
     public var focusedRow: TriageProposalRow? {
@@ -85,8 +84,13 @@ public final class InboxTriageDiffStore: ObservableObject {
     }
 
     public func refreshAPIKeyStatus() {
-        let secret = try? keychainVault.loadSecret(for: configuration.apiKeyAccount)
-        let hasLegacy = !(secret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasLegacy: Bool
+        if keychainVault is SystemKeychainVault && !FocalDonutStore.hasDeveloperSignature {
+            hasLegacy = false
+        } else {
+            let secret = try? keychainVault.loadSecret(for: configuration.apiKeyAccount)
+            hasLegacy = !(secret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
         hasAPIKeyConfigured = hasLegacy || FocalDonutStore.shared.hasConfiguredRemoteKey
     }
 
@@ -100,6 +104,7 @@ public final class InboxTriageDiffStore: ObservableObject {
     }
 
     public func loadInboxItems(from coordinator: AppCoordinator) {
+        refreshAPIKeyStatus()
         let tasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
         var items: [TriageInputItem] = []
         var mapping: [String: String] = [:]

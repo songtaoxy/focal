@@ -187,4 +187,33 @@ cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
 PLIST
 
 codesign --force --deep --sign - "$APP_DIR" >/dev/null
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "$LSREGISTER" ]; then
+  while IFS= read -r stale_path; do
+    [ -n "$stale_path" ] && "$LSREGISTER" -u "$stale_path" >/dev/null 2>&1 || true
+  done < <(
+    "$LSREGISTER" -dump 2>/dev/null | python3 -c '
+import os, re, sys
+app_dir = os.path.realpath(sys.argv[1])
+repo_root = os.path.realpath(sys.argv[2])
+text = sys.stdin.read()
+for m in re.finditer(r"^\s*path:\s+(.+?FocalMac\.app)(?:\s+\(0x[0-9a-f]+\))?\s*$", text, re.M):
+    p = m.group(1).strip()
+    if p == app_dir:
+        continue
+    if "/.worktrees/" in p or (p.startswith(repo_root + "/") and not os.path.exists(p)) or (not os.path.exists(p) and "FocalMac.app" in p):
+        print(p)
+' "$APP_DIR" "$REPO_ROOT"
+  )
+  case "$APP_DIR" in
+    */.worktrees/*)
+      echo "[lsregister] Skipping registration for worktree bundle: ${APP_DIR}"
+      ;;
+    *)
+      "$LSREGISTER" -f "$APP_DIR" >/dev/null 2>&1 || true
+      ;;
+  esac
+fi
+
 echo "Built: ${APP_DIR}"

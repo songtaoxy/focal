@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(LocalAuthentication)
+import LocalAuthentication
+#endif
 #if canImport(Security)
 import Security
 #endif
@@ -75,13 +78,16 @@ public final class InMemoryKeychainVault: KeychainVaultPort, CustomStringConvert
 public struct SystemKeychainVault: KeychainVaultPort, Sendable {
     public let service: String
     public let synchronizable: Bool
+    public let allowUserInteraction: Bool
 
     public init(
         service: String = "com.focal.ai.credentials",
-        synchronizable: Bool = true
+        synchronizable: Bool = true,
+        allowUserInteraction: Bool = false
     ) {
         self.service = service
         self.synchronizable = synchronizable
+        self.allowUserInteraction = allowUserInteraction
     }
 
     public func saveSecret(_ secret: String, for account: String) throws {
@@ -144,12 +150,20 @@ public struct SystemKeychainVault: KeychainVaultPort, Sendable {
     }
 
     private func baseQuery(account: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: synchronizable ? kCFBooleanTrue! : kCFBooleanFalse!,
         ]
+        #if canImport(LocalAuthentication)
+        if !allowUserInteraction {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+        }
+        #endif
+        return query
     }
 
     private func validateAccount(_ account: String) throws -> String {
