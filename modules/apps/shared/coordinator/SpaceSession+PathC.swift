@@ -178,7 +178,7 @@ extension SpaceSession {
         return entry.toSummaryEntry(anchorID: anchorID)
     }
 
-    /// Drains pending `_inbox_spool/` and `_ops_wal/` entries through `PathCReconciler` and refreshes SQLite.
+    /// Drains pending `_inbox_spool/` and `_ops_wal/` entries through `PathCReconciler` and refreshes the in-memory `SpaceTaskIndex`.
     @discardableResult
     public func reconcilePathCSyncBusIfNeeded() async throws -> PathCReconcileReport? {
         let rawSpool = try await syncTransport.pullPending()

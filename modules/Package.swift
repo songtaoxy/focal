@@ -33,11 +33,6 @@ let package = Package(
             path: "tests/codec-tests"
         ),
         .testTarget(
-            name: "FocalStoreTests",
-            dependencies: ["FocalCore"],
-            path: "tests/store-tests"
-        ),
-        .testTarget(
             name: "FocalSyncGitTests",
             dependencies: ["FocalCore"],
             path: "tests/sync-tests"

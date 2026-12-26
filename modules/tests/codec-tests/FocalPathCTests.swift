@@ -147,48 +147,4 @@ struct FocalPathCTests {
         #expect(decoded.tasks[0].projectPath == "areas/work/focal")
         #expect(decoded.tasks[0].status == .doing)
     }
-
-    @Test("FocalTaskStore incrementally indexes Path C hierarchy, leaf rollup, and file paths")
-    func storeIndexesPathCRepository() async throws {
-        let root = try makeTempRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let repo = TaskFileRepository(repoRoot: root)
-        let parent = try repo.createTask(
-            title: "Parent Story",
-            projectPath: "areas/work/focal",
-            anchorID: AnchorID(rawValue: "p1q2r3"),
-            meta: InlineMeta(estimatedMinutes: 120),
-            bodyMarkdown: "Detailed body notes for FTS"
-        )
-        let child = try repo.createTask(
-            title: "Child Subtask",
-            projectPath: "areas/work/focal",
-            anchorID: AnchorID(rawValue: "c4v5b6"),
-            parentAnchorID: parent.anchorID,
-            status: .done,
-            meta: InlineMeta(estimatedMinutes: 30, actualMinutes: 25)
-        )
-        let store = try FocalTaskStore(path: ":memory:")
-        defer { Task { await store.close() } }
-        let firstCount = try await store.syncPathCRepository(repo.scanRepository())
-        #expect(firstCount == 2)
-        #expect(try await store.fetchTaskFilePath(anchorID: child.anchorID) == child.filePath)
-        let (_, total) = try await store.queryRollup(filter: .all, groupBy: .none)
-        #expect(total.totalCount == 2)
-        #expect(total.leafCount == 1)
-        #expect(total.doneLeafCount == 1)
-        #expect(total.estimatedMinutesSum == 30)
-        #expect(total.actualMinutesSum == 25)
-        let secondCount = try await store.syncPathCRepository(repo.scanRepository())
-        #expect(secondCount == 0)
-        try repo.deleteTask(relativePath: child.filePath)
-        let deletedSync = try await store.syncPathCRepository(repo.scanRepository())
-        // 1 stale child deletion + 1 parent re-index because parent flips back to isLeaf = 1.
-        #expect(deletedSync == 2)
-        #expect(try await store.fetchTask(anchorID: child.anchorID) == nil)
-        let (_, afterDeleteTotal) = try await store.queryRollup(filter: .all, groupBy: .none)
-        #expect(afterDeleteTotal.totalCount == 1)
-        #expect(afterDeleteTotal.leafCount == 1)
-        #expect(afterDeleteTotal.estimatedMinutesSum == 120)
-    }
 }

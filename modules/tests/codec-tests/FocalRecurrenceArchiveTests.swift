@@ -210,7 +210,7 @@ struct FocalRecurrenceArchiveTests {
         }
     }
 
-    @Test("Archives eligible done/canceled blocks atomically to archive/YYYY-MM.md with zero non-target diff and full SQLite reindex")
+    @Test("Archives eligible done/canceled blocks atomically to archive/YYYY-MM.md with zero non-target diff and full TaskStorePort reindex")
     func archivesAndReindexesStore() async throws {
         let repoRoot = try Self.makeTempDir()
         defer { try? FileManager.default.removeItem(at: repoRoot) }
@@ -238,9 +238,7 @@ struct FocalRecurrenceArchiveTests {
         let originalData = Data((sourceLines.joined(separator: "\r\n") + "\r\n").utf8)
         try AtomicFileWriter.write(originalData, to: sourceURL)
 
-        let dbURL = repoRoot.appendingPathComponent(".focal-index.sqlite")
-        let store = try FocalTaskStore(databaseURL: dbURL)
-        defer { Task { await store.close() } }
+        let store = InMemoryArchiveStore()
 
         let initialDoc = try Self.codec.parseDocument(utf8: originalData, projectPath: sourceRel)
         try await store.upsertDocument(initialDoc, fileMtime: 1.0, contentHash: "initial")

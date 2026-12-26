@@ -128,9 +128,9 @@ public struct AutoArchiver: Sendable {
         return ArchiveExecutionResult(sourceProjectPath: plan.sourceProjectPath, archivedAnchorIDs: plan.archivedAnchorIDs, touchedArchivePaths: sortedArchivePaths)
     }
 
-    /// Scans, atomically archives, and reindexes updated sources + archive files inside `FocalTaskStore`.
+    /// Scans, atomically archives, and reindexes updated sources + archive files inside a `TaskStorePort`.
     public func archiveAndReindex(
-        sourceProjectPaths: [String], repoRoot: URL, store: FocalTaskStore,
+        sourceProjectPaths: [String], repoRoot: URL, store: any TaskStorePort,
         referenceDate: FocalCalendarDate, fileManager: FileManager = .default
     ) async throws -> [ArchiveExecutionResult] {
         var results: [ArchiveExecutionResult] = []
