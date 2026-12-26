@@ -48,7 +48,7 @@ struct MacEmptyRollupBar: View {
                     .foregroundStyle(FocalColorPalette.tertiaryText.color)
             }
             .padding(.horizontal, 14)
-            .frame(height: SmartGridRollupFooter.defaultHeight)
+            .frame(height: 28)
             .background(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
         }
     }

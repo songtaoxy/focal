@@ -127,17 +127,17 @@ struct TaskEditorManagementSection: View {
                 miniPill(code, tint: FocalColorPalette.secondaryText.color, mono: true)
             }
             if let type = original.type {
-                miniPill(type.rawValue, tint: SmartGridManagementCellFactory.typeTint(for: type).color)
+                miniPill(type.rawValue, tint: TaskManagementTintHelpers.typeTint(for: type).color)
             }
             if let owner = nonEmpty(original.owner) {
                 miniPill(owner, tint: FocalColorPalette.tagColor(for: owner))
             }
             if let progress = original.progress {
                 let value = TaskManagementMeta.clampProgress(progress)
-                miniPill("\(value)%", tint: SmartGridManagementCellFactory.progressTint(for: value, status: task.status).color, mono: true)
+                miniPill("\(value)%", tint: TaskManagementTintHelpers.progressTint(for: value, status: task.status).color, mono: true)
             }
             if let risk = original.risk {
-                miniPill(risk.rawValue, tint: SmartGridManagementCellFactory.riskTint(for: risk).color)
+                miniPill(risk.rawValue, tint: TaskManagementTintHelpers.riskTint(for: risk).color)
             }
         }
     }

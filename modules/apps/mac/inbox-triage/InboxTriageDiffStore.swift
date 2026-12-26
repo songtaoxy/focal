@@ -18,7 +18,7 @@ public enum InboxTriageStoreError: LocalizedError, Sendable, Equatable {
         case .missingAPIKey:
             return "尚未配置 DeepSeek API Key，请先在钥匙串弹窗中保存。"
         case .missingSnapshot:
-            return "当前没有可回滚的 Git 安全快照。"
+            return "当前没有可回滚的本地安全快照。"
         case .invalidSnapshotRef(let ref):
             return "拒绝回滚非安全快照引用：\(ref)"
         case .atomicWriteFailed(let reason):
@@ -62,6 +62,7 @@ public final class InboxTriageDiffStore: ObservableObject {
     public let configuration: DeepSeekConfiguration
     private let keychainVault: any KeychainVaultPort
     private let customProvider: (any AIProviderPort)?
+    private let localBackup = InboxTriageLocalBackup()
     private var anchorToPath: [String: String] = [:]
 
     public init(
@@ -218,17 +219,22 @@ public final class InboxTriageDiffStore: ObservableObject {
         let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
         let label = "triage-\(Int(Date().timeIntervalSince1970))"
         do {
-            let bridge = FocalGitBridge(repoURL: repoURL)
-            let snapshot = try await bridge.createSnapshotRef(label: label)
+            let backup = localBackup
+            let snapshot = try await Task.detached(priority: .userInitiated) {
+                try backup.createSnapshot(repoURL: repoURL, label: label)
+            }.value
             latestSnapshotRef = snapshot
 
             let appliedCount = try await Task.detached(priority: .userInitiated) {
                 try Self.applyLinesAtomically(targets: targets, repoURL: repoURL)
             }.value
+            await Task.detached(priority: .userInitiated) {
+                backup.recordPostApplyState(refName: snapshot.name, repoURL: repoURL)
+            }.value
 
             await coordinator.reindexAll()
             selectedIDs.subtract(targets.map(\.id))
-            statusMessage = "已创建安全快照 \(snapshot.name) 并原子应用 \(appliedCount) 条提案。"
+            statusMessage = "已创建本地安全快照 \(snapshot.name) 并原子应用 \(appliedCount) 条提案。"
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -243,7 +249,7 @@ public final class InboxTriageDiffStore: ObservableObject {
             errorMessage = InboxTriageStoreError.missingSnapshot.localizedDescription
             return
         }
-        guard snapshot.name.hasPrefix(SnapshotRefManager.refPrefix) else {
+        guard snapshot.name.hasPrefix(InboxTriageLocalBackup.refPrefix) else {
             errorMessage = InboxTriageStoreError.invalidSnapshotRef(snapshot.name).localizedDescription
             return
         }
@@ -254,10 +260,12 @@ public final class InboxTriageDiffStore: ObservableObject {
 
         let repoURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
         do {
-            let bridge = FocalGitBridge(repoURL: repoURL)
-            try await bridge.snapshots.rollback(toRef: snapshot.name)
+            let backup = localBackup
+            try await Task.detached(priority: .userInitiated) {
+                try backup.rollback(toRef: snapshot.name, repoURL: repoURL)
+            }.value
             await coordinator.reindexAll()
-            statusMessage = "已原子回滚至安全快照 \(snapshot.name)。"
+            statusMessage = "已原子回滚至本地安全快照 \(snapshot.name)。"
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -275,7 +283,7 @@ public final class InboxTriageDiffStore: ObservableObject {
         }
         let grouped = Dictionary(grouping: legacyTargets) { $0.sourceRelativePath ?? "" }
         for (relPath, fileRows) in grouped where !relPath.isEmpty {
-            let validPath = try GitProcessRunner.validateRelativePath(relPath)
+            let validPath = try RelativePathValidator.validate(relPath)
             let fileURL = repoURL.appendingPathComponent(validPath)
             let original = try String(contentsOf: fileURL, encoding: .utf8)
             var lines = original.components(separatedBy: "\n")
