@@ -27,14 +27,28 @@ enum InboxTriagePathCApplier {
             newTags: row.proposal.tags.isEmpty ? nil : row.proposal.tags
         )
         _ = try repo.patchTask(relativePath: validPath, patch: patch)
+        var finalRelativePath = validPath
 
         if row.proposal.action == .move {
             let targetDir = resolveTargetDirectory(for: row.proposal)
             let currentDir = TaskFrontmatterCodec.inferProjectPath(fromFilePath: validPath)
             if !targetDir.isEmpty && targetDir != currentDir {
                 let scan = repo.scanRepository()
-                _ = try repo.moveTaskTree(rootAnchorID: anchorID, toProjectPath: targetDir, allTasks: scan.taskFiles)
+                let moves = try repo.moveTaskTree(rootAnchorID: anchorID, toProjectPath: targetDir, allTasks: scan.taskFiles)
+                if let movedPath = moves.first(where: { $0.from == validPath })?.to {
+                    finalRelativePath = movedPath
+                }
             }
+        }
+
+        let finalFileURL = repoURL.appendingPathComponent(finalRelativePath).standardizedFileURL
+        let stdVaultURL = repoURL.standardizedFileURL
+        Task { @MainActor in
+            _ = try? await FocalMacVaultCaptureBridge.shared.ingestMarkdown(
+                at: finalFileURL,
+                vaultRootURL: stdVaultURL,
+                note: "路径 C 分拣已同步至 focal.mtable"
+            )
         }
         return true
     }

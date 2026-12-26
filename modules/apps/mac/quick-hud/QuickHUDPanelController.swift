@@ -182,8 +182,8 @@ public final class QuickHUDPanelController: ObservableObject {
             return
         }
 
-        // Preserve draft safely when no workspace is open or privacy fence blocks shared spooling.
-        guard let session = activeCoordinator.activeSession else {
+        // Preserve draft safely when no workspace is open or privacy fence blocks shared routing.
+        guard let space = activeCoordinator.activeSpace else {
             draftModel.text = trimmed
             activeCoordinator.pendingCaptureDraft = trimmed
             activeCoordinator.errorBannerMessage = "当前无活跃仓库，捕获草稿已安全保留。"
@@ -197,29 +197,15 @@ public final class QuickHUDPanelController: ObservableObject {
             return
         }
 
+        let vaultURL = URL(fileURLWithPath: space.repoPath, isDirectory: true).standardizedFileURL
         Task { @MainActor [weak self, weak activeCoordinator] in
             guard let activeCoordinator else { return }
-            let anchorID = session.codec.generateAnchorID()
-            let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1000.0))
-            let hlc = HLCTimestamp(physicalMs: nowMs, logical: 0, nodeID: "mac-quick-hud")
-            let iso = ISO8601DateFormatter().string(from: Date())
-            let payloadObject: [String: String] = [
-                "type": "quick_capture",
-                "anchorID": anchorID.rawValue,
-                "text": trimmed,
-                "source": "quick-hud",
-                "createdAtISO8601": iso
-            ]
             do {
-                let payloadData = try JSONEncoder().encode(payloadObject)
-                let envelope = SyncEnvelope(
-                    anchorID: anchorID,
-                    hlcTimestamp: hlc.canonicalString,
-                    payload: payloadData
+                _ = try await FocalMacVaultCaptureBridge.shared.captureQuickTodo(
+                    text: trimmed,
+                    vaultRootURL: vaultURL,
+                    source: "quick-hud"
                 )
-                try await session.syncTransport.publish(envelope)
-                _ = try await session.reconcilePathCSyncBusIfNeeded()
-                await activeCoordinator.refreshActiveView()
                 activeCoordinator.pendingCaptureDraft = nil
                 activeCoordinator.errorBannerMessage = nil
                 self?.draftModel.text = ""
@@ -227,7 +213,7 @@ public final class QuickHUDPanelController: ObservableObject {
             } catch {
                 self?.draftModel.text = trimmed
                 activeCoordinator.pendingCaptureDraft = trimmed
-                activeCoordinator.errorBannerMessage = "写入 _inbox_spool 失败，草稿已保留：\(error.localizedDescription)"
+                activeCoordinator.errorBannerMessage = "写入 focal.mtable 失败，草稿已保留：\(error.localizedDescription)"
             }
         }
     }
