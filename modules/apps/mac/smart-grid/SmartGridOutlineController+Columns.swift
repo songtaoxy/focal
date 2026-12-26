@@ -36,5 +36,24 @@ extension SmartGridOutlineController {
             rowView.isDeepLinkHighlighted = (anchorID == highlightedAnchor)
         }
     }
+
+    func makeApplySignature(
+        tasks: [TaskNode],
+        snapshot: TaskGridSnapshot?,
+        viewSpec: ViewSpec?,
+        isSearchActive: Bool,
+        highlightedAnchor: AnchorID?,
+        columnRevision: Int
+    ) -> String {
+        let taskSig = tasks.map { "\($0.hashValue)" }.joined(separator: ",")
+        let rollupSig: String
+        if let r = snapshot?.totalRollup {
+            rollupSig = "\(r.totalCount):\(r.leafCount):\(r.doneLeafCount):\(r.activeLeafCount):\(r.weightedProgress):\(r.estimatedMinutesSum):\(r.actualMinutesSum)"
+        } else {
+            rollupSig = "nil"
+        }
+        let highlightSig = highlightedAnchor.map { "\($0)" } ?? ""
+        return "\(viewSpec?.id ?? "default")|\(viewSpec?.groupBy.rawValue ?? "none")|\(viewSpec?.showLeafRollup ?? true)|\(columnRevision)|\(isSearchActive)|\(highlightSig)|\(rollupSig)|\(taskSig)"
+    }
 }
 #endif

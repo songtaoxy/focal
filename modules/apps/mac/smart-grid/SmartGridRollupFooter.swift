@@ -119,7 +119,6 @@ final class SmartGridRollupFooter: NSView {
         addSubview(rightStack)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Self.defaultHeight),
             ringView.widthAnchor.constraint(equalToConstant: 16),
             ringView.heightAnchor.constraint(equalToConstant: 16),
             leftStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
