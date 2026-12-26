@@ -15,7 +15,7 @@
 ```json
 {
   "plan": "4.0",
-  "revision": 6,
+  "revision": 7,
   "frozenAt": "2026-12-26T14:25:00+09:00",
   "stages": {
     "F00": {
@@ -218,9 +218,41 @@
       "rollback": "Revert R3 P3/P4 commits in /Users/songtao/githubs/focal.",
       "reason": "",
       "nextAction": "Proceed with F07.A unified MTableRecordFormView and iOS workspace replacement."
+    },
+    "F07": {
+      "status": "done",
+      "step": "done",
+      "owner": "focal-v4-r4-f07",
+      "updatedAt": "2026-12-26T17:08:00+08:00",
+      "baseline": { "focal": "main@183098c" },
+      "changed": [
+        "modules/apps/shared/record-form/FocalRecordFormProfile.swift", "modules/apps/shared/record-form/FocalRecordFormSessionBridge.swift", "modules/apps/shared/record-form/FocalRecordFormSheet.swift",
+        "modules/apps/mac/mtable-workspace/FocalMacRecordInspectorView.swift", "modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift", "modules/apps/mac/workspace/MacWorkspaceView.swift",
+        "modules/apps/ios/app/iOSFocalMTableSession.swift", "modules/apps/ios/app/FocaliOSApp.swift", "modules/apps/ios/focus-lists/iOSFocusListView.swift", "modules/apps/ios/focus-lists/iOSFocusTaskListSection.swift",
+        "modules/apps/ios/clip/iOSClipMTableBridge.swift", "modules/apps/ios/clip/iOSClipCapsuleController.swift", "modules/apps/ios/hybrid-voice/iOSVoiceInboxDispatcher.swift",
+        "modules/apps/extensions/clip-share/ClipShareAtomicFallback.swift", "modules/apps/extensions/clip-share/ClipShareViewController.swift", "tools/verify/test_r4_form_ios_clt.sh"
+      ],
+      "history": [
+        "P1 (042fcbc): shared FocalRecordFormProfile, FocalRecordFormSessionBridge, FocalRecordFormSheet over MTableFormUI",
+        "P2 (5a6167c): Mac right inspector mounted FocalMacRecordInspectorView in MacWorkspaceView",
+        "P3 (378e92d): iOSFocalMTableSession (App Group group.com.focal.app + .icloud poll), iOSFocusListView & iOSFocusTaskListSection reading MTableKernel",
+        "P4 (183098c): iOSClipMTableBridge, iOSClipCapsuleController, iOSVoiceInboxDispatcher, ClipShareAtomicFallback (<120MB atomic tasks/ drop)",
+        "P5: test_r4_form_ios_clt.sh verified zero AppKit, profile filtering, entity chips, X6 convergence, .icloud flush, Share drop; NOTE: local env is CLT-only, build-ios awaits full Xcode / CI macos-15 (plus binding mtableSession in iOSClipCapsuleOverlay/iOSHybridVoiceSheet)"
+      ],
+      "evidence": [
+        "python3 tools/lint/verify_architecture.py PASS (swift_files=322, max_effective_lines=250/250)",
+        "bash ops/release/build_mac_app_clt.sh debug PASS",
+        "bash tools/verify/test_bridge_clt.sh PASS (tables=3, views=2, columns=21, roundtrip=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop)",
+        "bash tools/verify/test_r3_mac_clt.sh PASS (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2)",
+        "bash tools/verify/test_r4_form_ios_clt.sh PASS (zero_appkit=OK, profiles=2, chips=OK, x6_converge=OK, icloud_flush=OK, share_drop=2)",
+        "PENDING_CI: make -C ops build-ios (requires full Xcode / CI macos-15)"
+      ],
+      "rollback": "Revert R4 commits (042fcbc, 5a6167c, 378e92d, 183098c, P5) in /Users/songtao/githubs/focal.",
+      "reason": "",
+      "nextAction": "Proceed with F08.A baseline diff overlay & rollback; verify build-ios and Share Extension end-to-end on CI macos-15."
     }
   },
-  "next": "F07.A"
+  "next": "F08.A"
 }
 ```
 
