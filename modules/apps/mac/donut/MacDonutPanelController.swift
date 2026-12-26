@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import DonutKit
 import FocalCore
 import SwiftUI
 
@@ -75,6 +76,7 @@ final class MacDonutPanelController: NSObject, ObservableObject, NSWindowDelegat
     private var toggleState = DonutPanelSizeToggleState()
     private var isProgrammaticResize = false
     private(set) var isVisible = false
+    var currentPanelWindow: NSWindow? { panel }
     var onVisibilityChange: ((Bool) -> Void)?
 
     init(sizeStore: MacDonutPanelSizeStore = .shared) {
@@ -122,6 +124,10 @@ final class MacDonutPanelController: NSObject, ObservableObject, NSWindowDelegat
         panel.orderOut(nil)
         isVisible = false
         onVisibilityChange?(false)
+    }
+
+    func syncAppearance(_ mode: DonutAppearanceMode) {
+        panel?.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
     }
 
     func applyContentSize(_ size: DonutPanelSize, animate: Bool) {
@@ -212,12 +218,14 @@ final class MacDonutPanelController: NSObject, ObservableObject, NSWindowDelegat
         created.title = "甜圈 AI 助手"
         created.titleVisibility = .hidden
         created.titlebarAppearsTransparent = true
+        created.titlebarSeparatorStyle = .none
         created.isMovableByWindowBackground = true
         created.level = .floating
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         created.hidesOnDeactivate = true
         created.isReleasedWhenClosed = false
         created.contentViewController = host
+        hideStandardWindowButtons(on: created)
         created.contentMinSize = NSSize(width: DonutPanelSizeBounds.minWidth, height: DonutPanelSizeBounds.minHeight)
         created.contentMaxSize = NSSize(width: DonutPanelSizeBounds.maxWidth, height: DonutPanelSizeBounds.maxHeight)
         created.setContentSize(initialNSSize)
@@ -228,6 +236,15 @@ final class MacDonutPanelController: NSObject, ObservableObject, NSWindowDelegat
 
         panel = created
         return created
+    }
+
+    private func hideStandardWindowButtons(on target: NSPanel) {
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            if let button = target.standardWindowButton(kind) {
+                button.isHidden = true
+                button.isEnabled = false
+            }
+        }
     }
 
     private func currentContentSize(of panel: NSPanel) -> DonutPanelSize {

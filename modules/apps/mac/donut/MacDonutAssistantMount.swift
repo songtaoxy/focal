@@ -36,10 +36,11 @@ struct DonutFloatingLauncherButton: View {
 }
 
 /// Content hosted inside the independent movable/resizable Donut floating `NSPanel`.
-private struct MacDonutPanelContentView: View {
+struct MacDonutPanelContentView: View {
     @ObservedObject var controller: FocalDonutAssistantController
     @ObservedObject var store: FocalDonutStore
     let openSettings: () -> Void
+    let onOpenNewWindow: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalDonutDefaults.defaultThemePresetRaw
 
@@ -73,37 +74,26 @@ private struct MacDonutPanelContentView: View {
                     privacy: controller.privacy,
                     appearance: effectiveAppearance,
                     presentationMode: .compactSheet,
+                    renderMarkdownByDefault: true,
                     skills: store.skills,
                     originalSelection: controller.capturedSelection,
                     isStreaming: controller.isStreaming,
                     isRefreshingModels: store.isRefreshingModels,
+                    canRestoreContext: controller.isContextDetached,
                     onSend: { prompt, modelRef, skill in
                         controller.sendPrompt(prompt, modelRef: modelRef, skill: skill, fromOrb: false)
                     },
-                    onCancel: {
-                        controller.cancelStreaming()
-                    },
-                    onClearConversation: {
-                        controller.clearConversation()
-                    },
-                    onApplyProposal: { proposal in
-                        controller.applyProposal(proposal)
-                    },
-                    onDiscardProposal: { message in
-                        controller.discardProposal(for: message)
-                    },
-                    onConvertToTask: { message in
-                        controller.convertMessageToTask(message)
-                    },
-                    onRefreshModels: {
-                        Task { await store.refreshAllModels() }
-                    },
-                    onOpenSettings: {
-                        openSettings()
-                    },
-                    onSelectModel: { modelRef, effort in
-                        controller.selectModel(modelRef, effort: effort)
-                    }
+                    onCancel: { controller.cancelStreaming() },
+                    onClearConversation: { controller.clearConversation() },
+                    onClearContext: { controller.detachContext() },
+                    onRestoreContext: { controller.restoreContext(trigger: .drawer) },
+                    onOpenNewWindow: onOpenNewWindow,
+                    onApplyProposal: { controller.applyProposal($0) },
+                    onDiscardProposal: { controller.discardProposal(for: $0) },
+                    onConvertToTask: { controller.convertMessageToTask($0) },
+                    onRefreshModels: { Task { await store.refreshAllModels() } },
+                    onOpenSettings: openSettings,
+                    onSelectModel: { controller.selectModel($0, effort: $1) }
                 )
                 if let notice = controller.errorMessage ?? controller.statusMessage {
                     Text(notice)
@@ -120,6 +110,7 @@ private struct MacDonutPanelContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
 
@@ -130,6 +121,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
     @Binding var isPresented: Bool
     @StateObject private var controller: FocalDonutAssistantController
     @StateObject private var panelController = MacDonutPanelController()
+    @StateObject private var sessionRegistry = FocalDonutWindowSessionRegistry()
     @State private var isWindowMiniaturized = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openSettings) private var openSettings
@@ -199,16 +191,33 @@ private struct MacDonutAssistantModifier: ViewModifier {
             .onChange(of: isPresented) { _, presented in
                 if controller.isDrawerPresented != presented { controller.setDrawerPresented(presented) }
             }
+            .onChange(of: effectiveAppearance) { _, mode in
+                panelController.syncAppearance(mode)
+                sessionRegistry.syncAppearance(mode)
+            }
+            .onChange(of: store.instructions) { _, _ in
+                sessionRegistry.syncInstructions()
+            }
             .onDisappear {
                 panelController.hide()
             }
     }
 
     private func showFloatingPanel() {
+        panelController.syncAppearance(effectiveAppearance)
         let rootView = MacDonutPanelContentView(
             controller: controller,
             store: store,
-            openSettings: { openSettings() }
+            openSettings: { openSettings() },
+            onOpenNewWindow: {
+                sessionRegistry.openNewWindow(
+                    coordinator: coordinator,
+                    store: store,
+                    anchorPanel: panelController.currentPanelWindow,
+                    appearance: effectiveAppearance,
+                    onOpenSettings: { openSettings() }
+                )
+            }
         )
         panelController.show(rootView: rootView)
     }
