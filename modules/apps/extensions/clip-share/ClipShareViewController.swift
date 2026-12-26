@@ -90,12 +90,7 @@ public final class ClipShareViewController: UIViewController {
             let converted = htmlText.isEmpty ? "" : ClipHTMLToMarkdown.convert(htmlText)
             let finalPlain = plainText.isEmpty ? urlString : plainText
             let finalMD = converted.isEmpty ? finalPlain : converted
-            return ExtractedSharePayload(
-                markdown: finalMD,
-                plain: finalPlain,
-                url: urlString,
-                title: sharedTitle
-            )
+            return ExtractedSharePayload(markdown: finalMD, plain: finalPlain, url: urlString, title: sharedTitle)
         }
     }
 
@@ -121,6 +116,8 @@ private struct ClipShareComposerView: View {
     @State private var statusMessage: String?
     @State private var isDuplicate: Bool = false
     @State private var isSaving: Bool = false
+    @State private var markAsTask: Bool = false
+    @State private var fallbackReason: ClipShareFallbackReason?
 
     fileprivate init(
         loadPayload: @escaping () async -> (markdown: String, plain: String, url: String, title: String),
@@ -138,6 +135,13 @@ private struct ClipShareComposerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let fallbackReason {
+                    Section {
+                        Text(fallbackReason.noticeText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if let statusMessage {
                     Section {
                         Text(statusMessage)
@@ -160,6 +164,7 @@ private struct ClipShareComposerView: View {
                 }
                 Section("标签与来源") {
                     TextField("标签（逗号分隔）", text: $tags)
+                    Toggle("同时标记为待办 (task: Y)", isOn: $markAsTask)
                     if !sourceURL.isEmpty {
                         Text(sourceURL)
                             .font(.caption.monospacedDigit())
@@ -175,7 +180,8 @@ private struct ClipShareComposerView: View {
                     Button("取消", action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "保存中…" : "存入 iCloud") {
+                    let buttonLabel = isSaving ? "保存中…" : (fallbackReason != nil ? "投递至 tasks/" : "存入 iCloud")
+                    Button(buttonLabel) {
                         Task { await performSave(allowDuplicate: false) }
                     }
                     .fontWeight(.semibold)
@@ -183,6 +189,9 @@ private struct ClipShareComposerView: View {
                 }
             }
             .task {
+                if case .atomicFallback(let reason) = await ClipShareAtomicFallback.resolveWriteMode() {
+                    fallbackReason = reason
+                }
                 let settings = await ClipVaultService.shared.loadSettings()
                 tags = settings.defaultTags
                 let payload = await loadPayload()
@@ -198,28 +207,35 @@ private struct ClipShareComposerView: View {
         let settings = await ClipVaultService.shared.loadSettings()
         let host = URL(string: sourceURL)?.host ?? "ios-share"
         let req = ClipDraftRequest(
-            markdownExcerpt: excerpt,
-            plainTextExcerpt: excerpt,
-            formatMode: .markdown,
-            thought: thought,
-            tags: tags,
-            sourceUrl: sourceURL,
-            sourceTitle: sourceTitle,
-            sourceApp: host,
-            site: host,
-            dirMode: settings.dirMode,
-            quoteExcerpt: settings.quoteExcerpt
+            markdownExcerpt: excerpt, plainTextExcerpt: excerpt, formatMode: .markdown,
+            thought: thought, tags: tags, sourceUrl: sourceURL, sourceTitle: sourceTitle,
+            sourceApp: host, site: host, dirMode: settings.dirMode, quoteExcerpt: settings.quoteExcerpt
         )
+        if fallbackReason != nil {
+            await performAtomicFallback(request: req)
+            return
+        }
         do {
-            _ = try await ClipVaultService.shared.saveClip(req, allowDuplicateOverride: allowDuplicate)
+            let outcome = try await ClipVaultService.shared.saveClip(req, allowDuplicateOverride: allowDuplicate)
+            if markAsTask { ClipShareAtomicFallback.promoteSavedClipIfNeeded(at: outcome.fullPath) }
             onComplete()
         } catch let err as ClipVaultServiceError {
-            isSaving = false
-            statusMessage = err.localizedDescription
-            if case .duplicateDetected = err { isDuplicate = true }
+            if case .duplicateDetected = err {
+                isSaving = false; statusMessage = err.localizedDescription; isDuplicate = true
+            } else {
+                fallbackReason = .saveFailed; await performAtomicFallback(request: req)
+            }
         } catch {
-            isSaving = false
-            statusMessage = error.localizedDescription
+            fallbackReason = .saveFailed; await performAtomicFallback(request: req)
+        }
+    }
+
+    private func performAtomicFallback(request: ClipDraftRequest) async {
+        do {
+            _ = try await ClipShareAtomicFallback.dropToTasksFolder(request: request, markAsTask: markAsTask)
+            onComplete()
+        } catch {
+            isSaving = false; statusMessage = error.localizedDescription
         }
     }
 }
