@@ -2,12 +2,13 @@
 import FocalCore
 import FocalDesign
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
-/// iOS MVP focus list shell supporting preset chips, five-state glyph taps, haptics,
-/// and the floating Clipboard-to-iCloud-Markdown capsule overlay.
+/// iOS focus list shell reading `MTableKernel` projections and presenting `FocalRecordFormSheet`.
 struct iOSFocusListView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject var mtableSession: iOSFocalMTableSession
     @ObservedObject var wakeDetector: PasteboardWakeDetector
     @ObservedObject var clipController: iOSClipCapsuleController
     @Environment(\.colorScheme) private var colorScheme
@@ -58,7 +59,7 @@ struct iOSFocusListView: View {
                     } else if coordinator.isAnalyticsSelected {
                         iOSWorkspaceAnalyticsView(coordinator: coordinator)
                     } else {
-                        iOSFocusTaskListSection(coordinator: coordinator)
+                        iOSFocusTaskListSection(coordinator: coordinator, mtableSession: mtableSession)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -158,6 +159,15 @@ struct iOSFocusListView: View {
                         .navigationTitle("AI 模型与隐私")
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { isDonutSettingsPresented = false } } }
                 }
+            }
+            .sheet(isPresented: $mtableSession.isDetailSheetPresented) {
+                FocalRecordFormSheet(
+                    bridge: mtableSession.recordFormBridge, showModeSwitcher: true,
+                    onCopyText: { UIPasteboard.general.string = $0 },
+                    onDone: { mtableSession.isDetailSheetPresented = false }
+                )
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                .onDisappear { Task { await mtableSession.recordFormBridge.commitDirtyAndSync() } }
             }
             .onChange(of: coordinator.selectedViewSpec?.id) { _, newID in
                 if !coordinator.isAnalyticsSelected, let newID, selectedPresetID != newID {

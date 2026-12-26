@@ -9,13 +9,19 @@ import SwiftUI
 struct FocaliOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var coordinator = AppCoordinator()
+    @StateObject private var mtableSession = iOSFocalMTableSession()
     @StateObject private var wakeDetector = PasteboardWakeDetector()
     @StateObject private var clipController = iOSClipCapsuleController()
+
+    private var activeVaultRootPath: String? {
+        coordinator.activeVault?.primaryRootPath ?? coordinator.activeSpace?.repoPath
+    }
 
     var body: some Scene {
         WindowGroup {
             iOSFocusListView(
                 coordinator: coordinator,
+                mtableSession: mtableSession,
                 wakeDetector: wakeDetector,
                 clipController: clipController
             )
@@ -32,7 +38,11 @@ struct FocaliOSApp: App {
                 }
                 Task {
                     await coordinator.bootstrapVaults()
+                    await mtableSession.attach(vaultRootPath: activeVaultRootPath)
                 }
+            }
+            .onChange(of: activeVaultRootPath) { _, newPath in
+                Task { await mtableSession.attach(vaultRootPath: newPath) }
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
@@ -42,6 +52,7 @@ struct FocaliOSApp: App {
                     }
                     Task {
                         await coordinator.refreshWorkspaceOnForeground()
+                        await mtableSession.attach(vaultRootPath: activeVaultRootPath)
                     }
                 }
             }
