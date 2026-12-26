@@ -109,7 +109,8 @@ struct SmartGridBridgeView: NSViewRepresentable {
             snapshot: snapshot,
             viewSpec: viewSpec,
             isSearchActive: isSearchActive,
-            highlightedAnchor: highlightedAnchor
+            highlightedAnchor: highlightedAnchor,
+            columnRevision: columnRevision
         )
         return controller.containerView
     }
@@ -122,8 +123,15 @@ struct SmartGridBridgeView: NSViewRepresentable {
             snapshot: snapshot,
             viewSpec: viewSpec,
             isSearchActive: isSearchActive,
-            highlightedAnchor: highlightedAnchor
+            highlightedAnchor: highlightedAnchor,
+            columnRevision: columnRevision
         )
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        let width = proposal.width ?? nsView.bounds.width
+        let height = proposal.height ?? nsView.bounds.height
+        return CGSize(width: max(0, width), height: max(0, height))
     }
 
     private func wireCallbacks(on controller: SmartGridOutlineController) {

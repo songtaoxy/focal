@@ -9,7 +9,13 @@ struct DonutFloatingLauncherButton: View {
     let isExpanded: Bool
     let appearance: DonutAppearanceMode
     let isDisabled: Bool
+    var isWindowMiniaturized: Bool = false
     let action: () -> Void
+
+    /// Avoid idle/minimized `repeatForever` CAAnimations that trigger continuous Dock minimized-tile re-snapshots.
+    private var shouldAnimate: Bool {
+        !isWindowMiniaturized && (isStreaming || orbState == .capturing || orbState == .reasoning || orbState == .streaming)
+    }
 
     var body: some View {
         DonutFloatingTrigger(
@@ -18,10 +24,11 @@ struct DonutFloatingLauncherButton: View {
             isExpanded: isExpanded,
             appearance: appearance,
             size: DonutFloatingTriggerLayout.defaultSize,
-            animate: true,
+            animate: shouldAnimate,
             accessibilityTitle: "甜圈 AI 助手",
             action: action
         )
+        .id(shouldAnimate)
         .keyboardShortcut("j", modifiers: .command)
         .disabled(isDisabled)
         .help(isExpanded ? "收起甜圈 AI 助手 (⌘J)" : "展开甜圈 AI 助手 (⌘J)")
@@ -45,7 +52,7 @@ struct DonutSqueezePanelContainer<Content: View, Panel: View>: View {
             verticalInset: DonutSqueezeLayout.defaultVerticalInset,
             contentGap: DonutSqueezeLayout.defaultContentGap,
             appearance: appearance,
-            showsShadow: true,
+            showsShadow: isPresented,
             wrapsPanelInCard: true,
             content: content,
             panel: panel
@@ -59,6 +66,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
     @ObservedObject var store: FocalDonutStore
     @Binding var isPresented: Bool
     @StateObject private var controller: FocalDonutAssistantController
+    @State private var isWindowMiniaturized = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openSettings) private var openSettings
 
@@ -89,6 +97,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
         ) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(MacWindowMiniaturizeObserver(isMiniaturized: $isWindowMiniaturized))
                 .overlay(alignment: .bottomTrailing) {
                     DonutFloatingLauncherButton(
                         orbState: controller.orbState,
@@ -96,13 +105,19 @@ private struct MacDonutAssistantModifier: ViewModifier {
                         isExpanded: controller.isDrawerPresented,
                         appearance: effectiveAppearance,
                         isDisabled: coordinator.activeSpace == nil,
+                        isWindowMiniaturized: isWindowMiniaturized,
                         action: { controller.toggleDrawer() }
                     )
                     .padding(.trailing, 20)
                     .padding(.bottom, 20)
                 }
         } panel: {
-            drawerPanel
+            // Unmount hidden/minimized DonutDrawer so its internal DonutTorusMark(animate: true) never spins off-screen.
+            if controller.isDrawerPresented && !isWindowMiniaturized {
+                drawerPanel
+            } else {
+                Color.clear
+            }
         }
         .toolbar {
             ToolbarItemGroup(placement: .automatic) {
@@ -115,7 +130,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
             }
         }
         .overlay(alignment: .top) {
-            if controller.isOrbPresented {
+            if controller.isOrbPresented && !isWindowMiniaturized {
                 orbOverlay
             }
         }

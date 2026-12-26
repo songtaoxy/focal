@@ -86,14 +86,21 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
         configureLayout()
     }
 
+    private var lastApplySignature: String = ""
+
     /// Incrementally updates columns, row data, expansion state, highlight, and footer rollup.
     func apply(
         tasks: [TaskNode],
         snapshot: TaskGridSnapshot?,
         viewSpec: ViewSpec?,
         isSearchActive: Bool,
-        highlightedAnchor: AnchorID?
+        highlightedAnchor: AnchorID?,
+        columnRevision: Int = 0
     ) {
+        let signature = makeApplySignature(tasks: tasks, snapshot: snapshot, viewSpec: viewSpec, isSearchActive: isSearchActive, highlightedAnchor: highlightedAnchor, columnRevision: columnRevision)
+        guard signature != lastApplySignature else { return }
+        lastApplySignature = signature
+
         isApplyingSnapshot = true
         defer { isApplyingSnapshot = false }
 
@@ -150,7 +157,10 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
 
         let showFooter = isSearchActive || (viewSpec?.showLeafRollup ?? true)
         footerView.isHidden = !showFooter
-        footerHeightConstraint?.constant = showFooter ? SmartGridRollupFooter.defaultHeight : 0
+        let targetFooterHeight: CGFloat = showFooter ? SmartGridRollupFooter.defaultHeight : 0
+        if footerHeightConstraint?.constant != targetFooterHeight {
+            footerHeightConstraint?.constant = targetFooterHeight
+        }
         footerView.update(
             rollup: snapshot?.totalRollup,
             isSearchActive: isSearchActive,
@@ -257,6 +267,7 @@ final class SmartGridOutlineController: NSObject, NSOutlineViewDelegate {
         containerView.addSubview(footerView)
 
         let heightConstraint = footerView.heightAnchor.constraint(equalToConstant: SmartGridRollupFooter.defaultHeight)
+        heightConstraint.priority = .required
         footerHeightConstraint = heightConstraint
 
         NSLayoutConstraint.activate([

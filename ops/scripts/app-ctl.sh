@@ -97,7 +97,7 @@ EOF
   fi
 
   echo "[${APP_SLUG}start] Launching ${APP_BUNDLE}..."
-  open "$APP_BUNDLE"
+  /usr/bin/open "$APP_BUNDLE"
   sleep 0.3
   local new_pids
   new_pids="$(find_running_pids)"
@@ -132,7 +132,7 @@ cmd_build() {
   cmd_compile "$config"
   if [[ "$no_open" -eq 0 ]]; then
     echo "[${APP_SLUG}build] Launching ${APP_BUNDLE}..."
-    open "$APP_BUNDLE"
+    /usr/bin/open "$APP_BUNDLE"
   fi
 }
 

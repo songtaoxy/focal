@@ -320,12 +320,20 @@ public actor SpaceSession {
                 let n = $0.replacingOccurrences(of: "\\", with: "/")
                 return n.hasPrefix("views/") && n.lowercased().hasSuffix(".json")
             }
+            let markdownChanged = changedRelativePaths.contains {
+                let n = $0.replacingOccurrences(of: "\\", with: "/")
+                return n.lowercased().hasSuffix(".md") && !Self.isHiddenPath(n)
+            }
+            guard viewsChanged || markdownChanged else { return }
             if viewsChanged { _ = reloadViewPresets() }
+            let prevMtimes = lastVaultScanResult?.mtimesByPath
             let scan = try? await syncVaultRepository()
-            if let onExternalChange {
+            let nextCount = scan?.records.count ?? 0
+            let dataChanged = viewsChanged || (scan?.mtimesByPath != prevMtimes)
+            if dataChanged, let onExternalChange {
                 await onExternalChange(SpaceSessionChangeEvent(
                     changedRelativePaths: changedRelativePaths,
-                    updatedCount: scan?.records.count ?? 0,
+                    updatedCount: nextCount,
                     deletedCount: 0,
                     viewPresetsReloaded: viewsChanged
                 ))

@@ -21,7 +21,12 @@ final class SmartGridContainerView: NSView {
         super.layout()
         guard bounds.width > 0, bounds.height > 0, bounds.size != lastReportedSize else { return }
         lastReportedSize = bounds.size
-        onLayout?()
+        guard let onLayout else { return }
+        // Defer viewport sync out of AppKit's layout pass to avoid layout/display re-entrancy.
+        DispatchQueue.main.async { [weak self] in
+            guard self != nil else { return }
+            onLayout()
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -110,15 +115,20 @@ extension SmartGridOutlineController: NSMenuDelegate {
     }
 
     func syncOutlineViewport() {
-        let clipWidth = scrollView.contentSize.width
-        if clipWidth > 0 {
-            if outlineView.frame.width < clipWidth {
-                outlineView.setFrameSize(NSSize(width: clipWidth, height: max(outlineView.frame.height, scrollView.contentSize.height)))
+        let clipSize = scrollView.contentSize
+        var geometryChanged = false
+        if clipSize.width > 0 {
+            let targetHeight = max(outlineView.frame.height, clipSize.height)
+            if outlineView.frame.width < clipSize.width || outlineView.frame.height < clipSize.height {
+                outlineView.setFrameSize(NSSize(width: max(outlineView.frame.width, clipSize.width), height: targetHeight))
+                geometryChanged = true
             }
             outlineView.sizeLastColumnToFit()
         }
-        outlineView.tile()
-        outlineView.needsDisplay = true
+        if geometryChanged {
+            outlineView.tile()
+            outlineView.needsDisplay = true
+        }
     }
 
     @objc func handleDoubleClick() {
