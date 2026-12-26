@@ -41,9 +41,10 @@ private struct MacDonutPanelContentView: View {
     @ObservedObject var store: FocalDonutStore
     let openSettings: () -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalDonutDefaults.defaultThemePresetRaw
 
     private var effectiveAppearance: DonutAppearanceMode {
-        colorScheme == .dark ? .dark : store.embeddedConfig.appearance
+        FocalDonutDefaults.resolveAppearance(themePresetRaw: themePresetRaw, isDark: colorScheme == .dark, configured: store.embeddedConfig.appearance)
     }
 
     private var drawerCardPresentationBinding: Binding<Bool> {
@@ -132,6 +133,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
     @State private var isWindowMiniaturized = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openSettings) private var openSettings
+    @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalDonutDefaults.defaultThemePresetRaw
 
     init(coordinator: AppCoordinator, store: FocalDonutStore, isPresented: Binding<Bool>) {
         self.coordinator = coordinator
@@ -141,7 +143,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
     }
 
     private var effectiveAppearance: DonutAppearanceMode {
-        colorScheme == .dark ? .dark : store.embeddedConfig.appearance
+        FocalDonutDefaults.resolveAppearance(themePresetRaw: themePresetRaw, isDark: colorScheme == .dark, configured: store.embeddedConfig.appearance)
     }
 
     func body(content: Content) -> some View {

@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import FocalCore
+import FocalDesign
 import SwiftUI
 
 private enum FocalSettingsGroup: String, CaseIterable, Identifiable {
@@ -70,7 +71,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var searchKeywords: [String] {
         switch self {
         case .general:
-            return ["general", "launch", "login", "startup", "boot", "开机", "自启", "启动", "通用", "登录项"]
+            return ["general", "appearance", "theme", "preset", "bingwu", "launch", "login", "startup", "boot", "外观", "主题", "预设", "冰雾", "开机", "自启", "启动", "通用", "登录项"]
         case .vaultDirectories:
             return [
                 "vault", "space", "library", "folder", "mount", "directory", "bookmark", "reauthorize",
@@ -118,9 +119,16 @@ struct FocalMacSettingsView: View {
     @ObservedObject var launchAtLogin: FocalLaunchAtLoginService
     @ObservedObject var donutStore: FocalDonutStore
 
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalThemePreset.defaultPreset.rawValue
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var selection: FocalSettingsCategory? = .vaultDirectories
     @State private var searchText: String = ""
+
+    private var selectedThemePreset: FocalThemePreset { FocalThemePreset(rawValue: themePresetRaw) ?? .defaultPreset }
+    private var themePresetBinding: Binding<FocalThemePreset> {
+        Binding(get: { selectedThemePreset }, set: { themePresetRaw = $0.rawValue; donutStore.embeddedConfig.appearance = FocalDonutDefaults.syncedAppearance(forThemePresetRaw: $0.rawValue, current: donutStore.embeddedConfig.appearance) })
+    }
 
     private var filteredCategories: [FocalSettingsCategory] {
         FocalSettingsCategory.allCases.filter { $0.matches(searchText) }
@@ -213,6 +221,17 @@ struct FocalMacSettingsView: View {
 
     private var generalPane: some View {
         Form {
+            Section("外观") {
+                Picker("主题预设", selection: themePresetBinding) { ForEach(FocalThemePreset.allCases) { Text($0.displayName).tag($0) } }.pickerStyle(.segmented)
+                LabeledContent("当前色板") {
+                    HStack(spacing: 6) {
+                        Circle().fill(FocalColorPalette.surface(for: .tier0, scheme: colorScheme, preset: selectedThemePreset)).overlay(Circle().strokeBorder(FocalColorPalette.subtleBorderColor(for: colorScheme, preset: selectedThemePreset), lineWidth: 0.75)).frame(width: 12, height: 12)
+                        Circle().fill(FocalColorPalette.accentToken(for: selectedThemePreset).color).frame(width: 12, height: 12)
+                        Text(selectedThemePreset.displayName).foregroundStyle(FocalColorPalette.secondaryTextToken(for: selectedThemePreset).color)
+                    }
+                }
+            }
+
             Section("开机自启与常驻") {
                 Toggle("macOS 开机自动启动 Focal", isOn: Binding(
                     get: { launchAtLogin.isEnabled },
@@ -247,6 +266,7 @@ struct FocalMacSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .tint(FocalColorPalette.accentToken(for: selectedThemePreset).color)
         .navigationTitle("通用与启动")
     }
 }

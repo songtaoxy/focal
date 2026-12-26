@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import FocalDesign
 import FocalVaultBridge
 import Foundation
 import MTableKernel
@@ -16,19 +17,24 @@ struct FocalMacTableHostView: NSViewRepresentable {
     var baselineOverlay: BaselineOverlayContext?
     var overlayRevision: UInt64 = 0
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalThemePreset.defaultPreset.rawValue
+
+    private var themePreset: FocalThemePreset {
+        FocalThemePreset(rawValue: themePresetRaw) ?? .defaultPreset
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(controller: controller) }
 
     func makeNSView(context: Context) -> HostContainerView {
         let container = HostContainerView(surfaceView: context.coordinator.surfaceView)
         context.coordinator.attach(to: container)
-        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
         return container
     }
 
     func updateNSView(_ nsView: HostContainerView, context: Context) {
         context.coordinator.controller = controller
-        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
     }
 
     @MainActor
@@ -81,10 +87,15 @@ struct FocalMacTableHostView: NSViewRepresentable {
             self.snapshot = controller.renderedSnapshot
             self.hierarchyContext = controller.hierarchyContext
             self.mode = controller.mode
-            self.surfaceView = MTableSurfaceView(frame: .zero, palette: .preset(.baici))
+            let initialPreset = FocalThemePreset(rawValue: UserDefaults.standard.string(forKey: FocalDonutDefaults.themePresetUserDefaultsKey) ?? "") ?? .defaultPreset
+            self.surfaceView = MTableSurfaceView(frame: .zero, palette: .preset(Self.surfaceThemeID(colorScheme: .light, themePreset: initialPreset)))
             self.geometry = Self.makeGeometry(snapshot: controller.renderedSnapshot, mode: controller.mode, scale: 2.0)
             super.init()
             wireSurfaceCallbacks()
+        }
+
+        static func surfaceThemeID(colorScheme: ColorScheme, themePreset: FocalThemePreset) -> SurfaceThemeID {
+            colorScheme == .dark ? .yemo : (themePreset == .bingwu ? .bingwu : .baici)
         }
 
         func attach(to container: HostContainerView) {
@@ -92,8 +103,8 @@ struct FocalMacTableHostView: NSViewRepresentable {
             container.onLayoutChange = { [weak self] in self?.renderFrameOnly() }
         }
 
-        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64) {
-            surfaceView.applyTheme((colorScheme == .dark) ? .preset(.yemo) : .preset(.baici))
+        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, themePreset: FocalThemePreset = .defaultPreset, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64) {
+            surfaceView.applyTheme(.preset(Self.surfaceThemeID(colorScheme: colorScheme, themePreset: themePreset)))
             guard revision != lastRevision || self.mode != mode || overlayRevision != lastOverlayRevision else { renderFrameOnly(); return }
             lastRevision = revision
             lastOverlayRevision = overlayRevision
