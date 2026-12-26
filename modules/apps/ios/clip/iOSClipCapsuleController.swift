@@ -26,12 +26,18 @@ final class iOSClipCapsuleController: ObservableObject {
     @Published var isReadingLiveActivityActive: Bool = false
 
     private let vaultService: ClipVaultService
+    private weak var boundMTableSession: iOSFocalMTableSession?
     private var ignoredChangeCount: Int?
     private var dismissTask: Task<Void, Never>?
 
-    init(vaultService: ClipVaultService = .shared) {
+    init(vaultService: ClipVaultService = .shared, mtableSession: iOSFocalMTableSession? = nil) {
         self.vaultService = vaultService
+        self.boundMTableSession = mtableSession
         Task { await reloadSettingsAndLocation() }
+    }
+
+    func attachMTableSession(_ session: iOSFocalMTableSession?) {
+        boundMTableSession = session
     }
 
     func reloadSettingsAndLocation() async {
@@ -64,7 +70,8 @@ final class iOSClipCapsuleController: ObservableObject {
     func quickSaveFromClipboard(
         coordinator: AppCoordinator,
         wakeDetector: PasteboardWakeDetector? = nil,
-        allowDuplicateOverride: Bool = false
+        allowDuplicateOverride: Bool = false,
+        mtableSession: iOSFocalMTableSession? = nil
     ) async {
         cancelAutoDismiss()
         withAnimation(FocalSprings.snappy) { phase = .saving }
@@ -78,39 +85,31 @@ final class iOSClipCapsuleController: ObservableObject {
 
         let currentSettings = await vaultService.loadSettings()
         let req = ClipDraftRequest(
-            markdownExcerpt: snap.markdownExcerpt,
-            plainTextExcerpt: snap.plainTextExcerpt,
-            formatMode: currentSettings.preferredFormat,
-            tags: currentSettings.defaultTags,
-            sourceUrl: snap.detectedURL,
-            sourceApp: snap.detectedSite == "ios" ? "iPhone" : snap.detectedSite,
-            site: snap.detectedSite,
-            dirMode: currentSettings.dirMode,
-            quoteExcerpt: currentSettings.quoteExcerpt,
-            includeContext: currentSettings.includeContext,
+            markdownExcerpt: snap.markdownExcerpt, plainTextExcerpt: snap.plainTextExcerpt,
+            formatMode: currentSettings.preferredFormat, tags: currentSettings.defaultTags,
+            sourceUrl: snap.detectedURL, sourceApp: snap.detectedSite == "ios" ? "iPhone" : snap.detectedSite,
+            site: snap.detectedSite, dirMode: currentSettings.dirMode,
+            quoteExcerpt: currentSettings.quoteExcerpt, includeContext: currentSettings.includeContext,
             createdAt: snap.capturedAt
         )
         await executeSave(
-            request: req,
-            allowDuplicateOverride: allowDuplicateOverride,
+            request: req, allowDuplicateOverride: allowDuplicateOverride,
             alsoCreateInboxTask: currentSettings.alsoCreateInboxTask,
-            coordinator: coordinator,
-            wakeDetector: wakeDetector
+            coordinator: coordinator, wakeDetector: wakeDetector, mtableSession: mtableSession
         )
     }
 
     func retryDuplicateSave(
         request: ClipDraftRequest,
         coordinator: AppCoordinator,
-        wakeDetector: PasteboardWakeDetector? = nil
+        wakeDetector: PasteboardWakeDetector? = nil,
+        mtableSession: iOSFocalMTableSession? = nil
     ) async {
         let currentSettings = await vaultService.loadSettings()
         await executeSave(
-            request: request,
-            allowDuplicateOverride: true,
+            request: request, allowDuplicateOverride: true,
             alsoCreateInboxTask: currentSettings.alsoCreateInboxTask,
-            coordinator: coordinator,
-            wakeDetector: wakeDetector
+            coordinator: coordinator, wakeDetector: wakeDetector, mtableSession: mtableSession
         )
     }
 
@@ -121,16 +120,11 @@ final class iOSClipCapsuleController: ObservableObject {
         settings = currentSettings
         storageLocation = await vaultService.currentLocation()
         composerDraft = ClipDraftRequest(
-            markdownExcerpt: snap.markdownExcerpt,
-            plainTextExcerpt: snap.plainTextExcerpt,
-            formatMode: currentSettings.preferredFormat,
-            tags: currentSettings.defaultTags,
-            sourceUrl: snap.detectedURL,
-            sourceApp: snap.detectedSite == "ios" ? "iPhone" : snap.detectedSite,
-            site: snap.detectedSite,
-            dirMode: currentSettings.dirMode,
-            quoteExcerpt: currentSettings.quoteExcerpt,
-            includeContext: currentSettings.includeContext,
+            markdownExcerpt: snap.markdownExcerpt, plainTextExcerpt: snap.plainTextExcerpt,
+            formatMode: currentSettings.preferredFormat, tags: currentSettings.defaultTags,
+            sourceUrl: snap.detectedURL, sourceApp: snap.detectedSite == "ios" ? "iPhone" : snap.detectedSite,
+            site: snap.detectedSite, dirMode: currentSettings.dirMode,
+            quoteExcerpt: currentSettings.quoteExcerpt, includeContext: currentSettings.includeContext,
             createdAt: snap.capturedAt
         )
         wakeDetector?.acknowledge()
@@ -142,32 +136,37 @@ final class iOSClipCapsuleController: ObservableObject {
     func handleDeepLinkRequest(
         _ routeReq: FocalClipRouteRequest,
         coordinator: AppCoordinator,
-        wakeDetector: PasteboardWakeDetector? = nil
+        wakeDetector: PasteboardWakeDetector? = nil,
+        mtableSession: iOSFocalMTableSession? = nil
     ) async {
+        let resolvedSession = mtableSession ?? boundMTableSession
         if let explicitText = routeReq.text, !explicitText.isEmpty {
+            let trimmedURL = routeReq.sourceURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if routeReq.quickSave, trimmedURL.isEmpty,
+               iOSClipMTableBridge.isPureShortTodo(text: explicitText),
+               await iOSClipMTableBridge.insertLightweightTodoIfPossible(
+                   title: explicitText,
+                   mtableSession: resolvedSession
+               ) != nil {
+                wakeDetector?.acknowledge()
+                FocalHaptics.play(.statusDone)
+                return
+            }
             let currentSettings = await vaultService.loadSettings()
             let site = routeReq.sourceApp ?? iOSPasteboardExtractor.inferSiteName(from: routeReq.sourceURL ?? "")
             let draft = ClipDraftRequest(
-                title: routeReq.title ?? "",
-                markdownExcerpt: explicitText,
-                plainTextExcerpt: explicitText,
-                formatMode: currentSettings.preferredFormat,
-                tags: currentSettings.defaultTags,
-                sourceUrl: routeReq.sourceURL ?? "",
-                sourceTitle: routeReq.title ?? "",
-                sourceApp: routeReq.sourceApp ?? "iPhone",
-                site: site.isEmpty ? "ios" : site,
-                dirMode: currentSettings.dirMode,
-                quoteExcerpt: currentSettings.quoteExcerpt,
+                title: routeReq.title ?? "", markdownExcerpt: explicitText, plainTextExcerpt: explicitText,
+                formatMode: currentSettings.preferredFormat, tags: currentSettings.defaultTags,
+                sourceUrl: routeReq.sourceURL ?? "", sourceTitle: routeReq.title ?? "",
+                sourceApp: routeReq.sourceApp ?? "iPhone", site: site.isEmpty ? "ios" : site,
+                dirMode: currentSettings.dirMode, quoteExcerpt: currentSettings.quoteExcerpt,
                 includeContext: currentSettings.includeContext
             )
             if routeReq.quickSave {
                 await executeSave(
-                    request: draft,
-                    allowDuplicateOverride: false,
+                    request: draft, allowDuplicateOverride: false,
                     alsoCreateInboxTask: currentSettings.alsoCreateInboxTask,
-                    coordinator: coordinator,
-                    wakeDetector: wakeDetector
+                    coordinator: coordinator, wakeDetector: wakeDetector, mtableSession: resolvedSession
                 )
             } else {
                 composerDraft = draft
@@ -177,7 +176,7 @@ final class iOSClipCapsuleController: ObservableObject {
         }
 
         if routeReq.quickSave {
-            await quickSaveFromClipboard(coordinator: coordinator, wakeDetector: wakeDetector)
+            await quickSaveFromClipboard(coordinator: coordinator, wakeDetector: wakeDetector, mtableSession: resolvedSession)
         } else {
             await openComposerFromClipboard(wakeDetector: wakeDetector)
         }
@@ -188,20 +187,25 @@ final class iOSClipCapsuleController: ObservableObject {
         allowDuplicateOverride: Bool,
         alsoCreateInboxTask: Bool,
         coordinator: AppCoordinator,
-        wakeDetector: PasteboardWakeDetector?
+        wakeDetector: PasteboardWakeDetector?,
+        mtableSession: iOSFocalMTableSession? = nil
     ) async {
+        let resolvedSession = mtableSession ?? boundMTableSession
         do {
             let outcome = try await vaultService.saveClip(
                 request,
                 allowDuplicateOverride: allowDuplicateOverride
             )
-            if alsoCreateInboxTask {
+            let handledByMTable = await iOSClipMTableBridge.ingestSavedClip(
+                outcome: outcome,
+                request: request,
+                alsoCreateInboxTask: alsoCreateInboxTask,
+                mtableSession: resolvedSession
+            )
+            if alsoCreateInboxTask && !handledByMTable {
                 _ = await coordinator.createInboxTaskFromClip(
-                    outcome: outcome,
-                    excerpt: request.activeExcerpt,
-                    thought: request.thought,
-                    tagsRaw: request.tags,
-                    sourceURL: request.sourceUrl
+                    outcome: outcome, excerpt: request.activeExcerpt, thought: request.thought,
+                    tagsRaw: request.tags, sourceURL: request.sourceUrl
                 )
             }
             ignoredChangeCount = UIPasteboard.general.changeCount
