@@ -57,6 +57,11 @@ struct FocalDonutPrivacyAppearanceSection: View {
                     #endif
                 }
             }
+            DonutTriggerAppearanceSettingsSection(
+                config: $store.embeddedConfig.triggerAppearance,
+                appearance: store.embeddedConfig.appearance,
+                previewState: .idle
+            )
         }
         .formStyle(.grouped)
     }

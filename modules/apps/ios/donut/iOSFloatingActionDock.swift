@@ -26,6 +26,7 @@ struct iOSFloatingActionDock: View {
     let isExpanded: Bool
     let isScrolling: Bool
     let appearance: DonutAppearanceMode
+    var triggerAppearance: DonutTriggerAppearanceConfig = .default
     let onToggleDonut: () -> Void
     let onOpenVoice: () -> Void
 
@@ -41,6 +42,8 @@ struct iOSFloatingActionDock: View {
                 size: iOSFloatingActionDockLayout.donutButtonSize,
                 animate: true,
                 accessibilityTitle: "甜圈 AI 助手",
+                appearanceConfig: triggerAppearance,
+                compactOnly: true,
                 action: {
                     FocalHaptics.play(.softImpact)
                     onToggleDonut()

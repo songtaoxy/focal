@@ -9,6 +9,7 @@ struct DonutFloatingLauncherButton: View {
     let isExpanded: Bool
     let appearance: DonutAppearanceMode
     let isDisabled: Bool
+    var triggerAppearance: DonutTriggerAppearanceConfig = .default
     var isWindowMiniaturized: Bool = false
     let action: () -> Void
 
@@ -26,6 +27,7 @@ struct DonutFloatingLauncherButton: View {
             size: DonutFloatingTriggerLayout.defaultSize,
             animate: shouldAnimate,
             accessibilityTitle: "甜圈 AI 助手",
+            appearanceConfig: triggerAppearance,
             action: action
         )
         .id(shouldAnimate)
@@ -149,6 +151,7 @@ private struct MacDonutAssistantModifier: ViewModifier {
                     isExpanded: controller.isDrawerPresented,
                     appearance: effectiveAppearance,
                     isDisabled: coordinator.activeSpace == nil,
+                    triggerAppearance: store.embeddedConfig.triggerAppearance,
                     isWindowMiniaturized: isWindowMiniaturized,
                     action: { controller.toggleDrawer() }
                 )

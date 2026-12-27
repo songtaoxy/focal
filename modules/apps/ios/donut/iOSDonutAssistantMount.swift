@@ -68,6 +68,7 @@ private struct iOSDonutAssistantModifier: ViewModifier {
                     isExpanded: controller.isDrawerPresented,
                     isScrolling: isScrolling,
                     appearance: effectiveAppearance,
+                    triggerAppearance: store.embeddedConfig.triggerAppearance,
                     onToggleDonut: { controller.toggleDrawer() },
                     onOpenVoice: { isVoiceSheetPresented = true }
                 )

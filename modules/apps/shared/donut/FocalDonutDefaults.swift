@@ -174,7 +174,21 @@ struct FocalDonutPersistedConfig: Codable, Equatable, Sendable {
     var confirmBeforeApply: Bool
     var streamThrottleHz: Int
     var appearance: DonutAppearanceMode
+    var triggerAppearance: DonutTriggerAppearanceConfig
     var skillsDirectoryPath: String
+
+    enum CodingKeys: String, CodingKey {
+        case providers
+        case slotBindings
+        case allowLocalForPrivate
+        case defaultSlot
+        case privacy
+        case confirmBeforeApply
+        case streamThrottleHz
+        case appearance
+        case triggerAppearance
+        case skillsDirectoryPath
+    }
 
     init(
         providers: [DonutProviderConfig],
@@ -190,7 +204,32 @@ struct FocalDonutPersistedConfig: Codable, Equatable, Sendable {
         self.confirmBeforeApply = embeddedConfig.confirmBeforeApply
         self.streamThrottleHz = embeddedConfig.streamThrottleHz
         self.appearance = embeddedConfig.appearance
+        self.triggerAppearance = embeddedConfig.triggerAppearance
         self.skillsDirectoryPath = embeddedConfig.skillsDirectoryPath
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let fallbackEmbedded = DonutEmbeddedSettingsConfig(hostID: .focal)
+        self.providers = try container.decodeIfPresent([DonutProviderConfig].self, forKey: .providers)
+            ?? FocalDonutDefaults.providers
+        self.slotBindings = try container.decodeIfPresent([String: DonutSlotBinding].self, forKey: .slotBindings)
+            ?? Dictionary(uniqueKeysWithValues: FocalDonutDefaults.slotBindings.map { ($0.key.rawValue, $0.value) })
+        self.allowLocalForPrivate = try container.decodeIfPresent(Bool.self, forKey: .allowLocalForPrivate) ?? false
+        self.defaultSlot = try container.decodeIfPresent(DonutSlot.self, forKey: .defaultSlot)
+            ?? fallbackEmbedded.defaultSlot
+        self.privacy = try container.decodeIfPresent(DonutPrivacyLevel.self, forKey: .privacy)
+            ?? fallbackEmbedded.privacy
+        self.confirmBeforeApply = try container.decodeIfPresent(Bool.self, forKey: .confirmBeforeApply)
+            ?? fallbackEmbedded.confirmBeforeApply
+        self.streamThrottleHz = try container.decodeIfPresent(Int.self, forKey: .streamThrottleHz)
+            ?? fallbackEmbedded.streamThrottleHz
+        self.appearance = try container.decodeIfPresent(DonutAppearanceMode.self, forKey: .appearance)
+            ?? fallbackEmbedded.appearance
+        self.triggerAppearance = try container.decodeIfPresent(DonutTriggerAppearanceConfig.self, forKey: .triggerAppearance)
+            ?? fallbackEmbedded.triggerAppearance
+        self.skillsDirectoryPath = try container.decodeIfPresent(String.self, forKey: .skillsDirectoryPath)
+            ?? fallbackEmbedded.skillsDirectoryPath
     }
 
     func decodedSlotBindings() -> [DonutSlot: DonutSlotBinding] {
@@ -212,6 +251,7 @@ struct FocalDonutPersistedConfig: Codable, Equatable, Sendable {
             confirmBeforeApply: confirmBeforeApply,
             streamThrottleHz: streamThrottleHz,
             appearance: appearance,
+            triggerAppearance: triggerAppearance,
             skillsDirectoryPath: trimmed.isEmpty ? defaultSkillsDirectoryPath : trimmed
         )
     }
