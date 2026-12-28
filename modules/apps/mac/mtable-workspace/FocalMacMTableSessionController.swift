@@ -24,6 +24,8 @@ final class FocalMacMTableSessionController: ObservableObject {
     @Published private(set) var collapsedRowIDs: Set<RowID> = []
     @Published var selectedRowID: RowID?
     @Published var selectedColumnID: ColumnID?
+    /// Decoupled right inspector visibility; selecting or double-clicking a grid cell never flips this on.
+    @Published var isInspectorPresented: Bool = false
     @Published private(set) var isSyncing: Bool = false
     @Published private(set) var lastSyncNote: String?
     @Published private(set) var errorMessage: String?
@@ -109,6 +111,24 @@ final class FocalMacMTableSessionController: ObservableObject {
 
     func hasChildren(_ rowID: RowID) -> Bool {
         !(childIDsByParent[rowID] ?? []).isEmpty
+    }
+
+    /// Toggles the right record inspector independently from grid row selection.
+    /// When opening with no valid row selected, focuses the first available row automatically.
+    func toggleInspector() {
+        if isInspectorPresented {
+            isInspectorPresented = false
+            return
+        }
+        let hasValidSelection = selectedRowID.map { id in
+            baseRows.contains(where: { $0.id == id })
+        } ?? false
+        if !hasValidSelection {
+            selectedRowID = renderedSnapshot.rowID(at: 0) ?? baseRows.first?.id
+        }
+        if selectedRowID != nil {
+            isInspectorPresented = true
+        }
     }
 
     func rawValue(rowID: RowID, columnID: ColumnID) -> String {

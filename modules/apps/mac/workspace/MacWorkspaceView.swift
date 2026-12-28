@@ -147,13 +147,13 @@ struct MacWorkspaceView: View {
             } else {
                 HStack(spacing: 0) {
                     FocalMacMTableWorkspacePane(controller: mtableController).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let selectedRowID = mtableController.selectedRowID {
+                    if mtableController.isInspectorPresented, let selectedRowID = mtableController.selectedRowID {
                         Divider()
                         FocalMacRecordInspectorView(
                             controller: mtableController,
                             rowID: selectedRowID,
                             onClose: {
-                                mtableController.selectedRowID = nil
+                                mtableController.isInspectorPresented = false
                                 coordinator.dismissTaskEditor()
                             }
                         )
@@ -191,6 +191,34 @@ struct MacWorkspaceView: View {
             Button { Task { await coordinator.reindexAll() } } label: { Label("刷新索引", systemImage: "arrow.clockwise") }
                 .disabled(coordinator.isLoading)
         }
+        ToolbarItem(placement: .primaryAction) {
+            inspectorToggleToolbarButton
+        }
+    }
+
+    private var canToggleInspector: Bool {
+        !isViewingClipProject && !coordinator.isClipVaultSelected && !coordinator.isAnalyticsSelected && mtableController.rowCount > 0
+    }
+
+    private var inspectorToggleToolbarButton: some View {
+        let isOpen = mtableController.isInspectorPresented && mtableController.selectedRowID != nil
+        return Button {
+            mtableController.toggleInspector()
+        } label: {
+            Image(systemName: "sidebar.right")
+                .font(.system(size: 16, weight: .regular))
+                .frame(width: 30, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isOpen ? FocalColorPalette.accent.color.opacity(0.18) : Color.clear)
+                )
+                .foregroundStyle(isOpen ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canToggleInspector)
+        .accessibilityLabel(isOpen ? "关闭记录详情" : "打开记录详情")
+        .help(canToggleInspector ? (isOpen ? "关闭记录详情" : "打开记录详情") : "当前视图无可展开的任务记录")
     }
 
     @ViewBuilder
