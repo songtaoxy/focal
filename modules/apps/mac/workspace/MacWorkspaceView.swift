@@ -126,6 +126,9 @@ struct MacWorkspaceView: View {
             && !mainItems.contains(.search)
             && (isSearchExpanded || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
+        if FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: isShowingMTable, controller: mtableController) {
+            ToolbarItem(placement: .principal) { FocalMacBatchActionBar(controller: mtableController) }
+        }
         ToolbarItem(placement: .automatic) {
             HStack(spacing: 6) { ForEach(mainItems) { toolbarItemView($0).id($0) } }
         }

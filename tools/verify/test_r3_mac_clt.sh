@@ -750,6 +750,8 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+ReferencePicker.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGraphIndexService.swift" \
   "${REPO_ROOT}/modules/apps/shared/record-form/FocalRecordFormPeoplePickerView.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacBatchFieldEditPopover.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacBatchActionBar.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarItemCatalog.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \

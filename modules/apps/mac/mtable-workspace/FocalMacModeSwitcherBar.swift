@@ -7,7 +7,7 @@ import SwiftUI
 
 /// Composite desktop MTable workspace pane connecting the single top toolbar
 /// directly to the virtualized `MTableSurfaceView` / multi-view canvas (zero intermediate
-/// workbench bar), plus dismissible error banners, conditional batch bar, and footer.
+/// workbench bar), plus dismissible error banners and footer (batch capsule sits in the window toolbar).
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
     @ObservedObject var baselineController: FocalMacBaselineController
@@ -66,10 +66,8 @@ struct FocalMacMTableWorkspacePane: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
-                let err = controller.errorMessage ?? baselineController.errorMessage
-                VStack(spacing: 6) {
-                    if let error = err { errorBanner(text: error) { controller.dismissError(); baselineController.dismissError() } }
-                    if isTasksSheet { FocalMacBatchActionBar(controller: controller, topPadding: err == nil ? 38 : 0) }
+                if let error = controller.errorMessage ?? baselineController.errorMessage {
+                    errorBanner(text: error) { controller.dismissError(); baselineController.dismissError() }
                 }
             }
             .overlay {
