@@ -97,6 +97,37 @@ func runAll() async throws {
     let foldedProj = FocalMacMTableProjectionBuilder.build(rows: rowsAfterChild, mode: .lightList, collapsedRowIDs: [todoRowID], revision: 3)
     expect(foldedProj.summary.collapsedCount == 1 && foldedProj.hierarchyContext.collapsedRowIDs.contains(todoRowID), "collapsing parent must record collapsed state")
     expect(engProj.summary.doneCount == 1 && engProj.summary.weightedProgress > 0, "weighted progress rollup must reflect completed child")
+    let displayedParent = engProj.snapshot.cell(rowID: childRowID, columnID: FocalMTableColumns.parentID)?.displayText() ?? ""
+    expect(displayedParent.contains("买咖啡") && displayedParent.contains("("), "parent_id projection must format as friendly 'title (ID)'")
+    expect(engProj.usesTextFallbackForUID == false, "standard uniqueID rows must keep native uniqueID column")
+    expect(FocalMacMTableProjectionBuilder.isLegacyCrockfordID("0a1b2d") == true, "6-char Crockford ID must be recognized")
+    expect(FocalMacMTableProjectionBuilder.isLegacyCrockfordID("bad!id") == false, "invalid string must not match legacy Crockford ID")
+    let legacyRowID = RowID("legacy-1")
+    let legacyProj = FocalMacMTableProjectionBuilder.build(
+        rows: [(id: legacyRowID, rawCells: [FocalMTableColumns.uid: "0a1b2d", FocalMTableColumns.title: "旧任务", FocalMTableColumns.status: "todo"])],
+        mode: .projectEng, collapsedRowIDs: [], revision: 4
+    )
+    expect(legacyProj.usesTextFallbackForUID == true, "legacy 6-char Crockford ID must activate text fallback to suppress warning")
+    let projectedUIDCol = legacyProj.snapshot.schema.columns.first { $0.id == FocalMTableColumns.uid }
+    expect(projectedUIDCol?.typeID == .text && projectedUIDCol?.isReadOnly == true, "legacy uid fallback column must be read-only text")
+
+    // 2b. DAG anti-cycle & tree depth candidate filtering for parent_id / depends_on pickers
+    let rRoot = RowID("r-root"), rChild = RowID("r-child"), rGrand = RowID("r-grand"), rOther = RowID("r-other")
+    let dagRows: [(id: RowID, rawCells: [ColumnID: String?])] = [
+        (id: rRoot, rawCells: [FocalMTableColumns.uid: "u11111", FocalMTableColumns.code: "FCL-1", FocalMTableColumns.title: "根节点", FocalMTableColumns.status: "doing"]),
+        (id: rChild, rawCells: [FocalMTableColumns.uid: "u22222", FocalMTableColumns.code: "FCL-2", FocalMTableColumns.title: "子节点", FocalMTableColumns.parentID: "u11111", FocalMTableColumns.dependsOn: "u44444", FocalMTableColumns.status: "todo"]),
+        (id: rGrand, rawCells: [FocalMTableColumns.uid: "u33333", FocalMTableColumns.code: "FCL-3", FocalMTableColumns.title: "孙节点", FocalMTableColumns.parentID: "u22222", FocalMTableColumns.status: "blocked"]),
+        (id: rOther, rawCells: [FocalMTableColumns.uid: "u44444", FocalMTableColumns.code: "FCL-4", FocalMTableColumns.title: "独立节点", FocalMTableColumns.status: "done"])
+    ]
+    let parentCandidatesForRoot = FocalTaskReferencePickerModel.buildCandidates(rows: dagRows, excludingRowID: rRoot, excludeDescendants: true)
+    expect(parentCandidatesForRoot.map(\.rowID) == [rOther], "parent picker for root must exclude self and all descendants")
+    let parentCandidatesForOther = FocalTaskReferencePickerModel.buildCandidates(rows: dagRows, excludingRowID: rOther, excludeDescendants: true)
+    expect(parentCandidatesForOther.map(\.depth) == [0, 1, 2], "candidates must preserve DFS tree depth indentation")
+    expect(FocalTaskReferencePickerModel.filter(candidates: parentCandidatesForOther, query: "FCL-3").map(\.rowID) == [rGrand], "fuzzy search must match task code")
+    expect(FocalTaskReferencePickerModel.filter(candidates: parentCandidatesForOther, query: "u22222").map(\.rowID) == [rChild], "fuzzy search must match uid")
+    let depCandidatesForOther = FocalTaskReferencePickerModel.buildCandidates(rows: dagRows, excludingRowID: rOther, excludeDescendants: false, excludeDependents: true)
+    expect(!depCandidatesForOther.contains(where: { $0.rowID == rChild || $0.rowID == rOther }), "depends_on picker must exclude self and downstream dependent")
+    expect(FocalTaskReferencePickerModel.formatCommaIDs(["u11111", " u22222 ", "u11111"]) == "u11111, u22222", "multi-select formatter must deduplicate and join with comma")
 
     // 3. Lazy source .md creation on explicit col_source_md click
     let idIndex = FocalIDPrefixIndex.build(vaultRootURL: root)
@@ -410,6 +441,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   -framework AppKit -framework SwiftUI -framework CryptoKit -framework Foundation -lsqlite3 \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableModels.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerModel.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sync.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
