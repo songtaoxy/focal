@@ -7,6 +7,7 @@ public extension AppCoordinator {
         let normalized = path.map { ProjectHierarchyBuilder.normalizeFolderPath($0) }
         let cleanPath = (normalized?.isEmpty == true) ? nil : normalized
         isAnalyticsSelected = false
+        activeAnalyticsFilter = nil
         isClipVaultSelected = false
         if let cleanPath {
             selectedViewSpec = nil
