@@ -37,9 +37,35 @@ struct FocalMacTableHostView: NSViewRepresentable {
         context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision)
     }
 
+    final class UIDCopyIconOverlay: NSView {
+        override var isFlipped: Bool { true }
+        var rects: [NSRect] = []
+        var tint: NSColor = .secondaryLabelColor
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func draw(_ dirtyRect: NSRect) {
+            guard !rects.isEmpty,
+                  let sym = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 10.5, weight: .medium)) else { return }
+            sym.isTemplate = true
+            for slot in rects where slot.intersects(dirtyRect) {
+                let r = NSRect(x: (slot.midX - 5.5).rounded(), y: (slot.midY - 5.5).rounded(), width: 11, height: 11)
+                NSGraphicsContext.saveGraphicsState()
+                let img = NSImage(size: r.size)
+                img.lockFocus()
+                tint.set()
+                NSRect(origin: .zero, size: r.size).fill()
+                sym.draw(in: NSRect(origin: .zero, size: r.size), from: .zero, operation: .destinationIn, fraction: 1)
+                img.unlockFocus()
+                img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        }
+    }
+
     @MainActor
     final class HostContainerView: NSView {
         let surfaceView: MTableSurfaceView
+        let uidOverlay = UIDCopyIconOverlay()
         var onLayoutChange: (() -> Void)?
 
         init(surfaceView: MTableSurfaceView) {
@@ -47,6 +73,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
             super.init(frame: .zero)
             wantsLayer = true
             addSubview(surfaceView)
+            addSubview(uidOverlay)
         }
 
         @available(*, unavailable)
@@ -55,6 +82,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
         override func layout() {
             super.layout()
             surfaceView.frame = bounds
+            uidOverlay.frame = bounds
             onLayoutChange?()
         }
     }
@@ -67,7 +95,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
         var controller: FocalMacMTableSessionController
         let surfaceView: MTableSurfaceView
         let editorHost = SingleCellEditorHost()
-        private weak var container: HostContainerView?
+        weak var container: HostContainerView?
 
         var snapshot: DatasetSnapshot
         var hierarchyContext: HierarchyTreeRenderContext
@@ -147,6 +175,9 @@ struct FocalMacTableHostView: NSViewRepresentable {
                 handleMouseDown(event); return
             }
             let column = snapshot.schema.columns[coord.column]
+            if column.id == FocalMTableColumns.uid {
+                handleUIDClick(coord: coord, rowID: rowID, column: column, point: pt, clickCount: event.clickCount); return
+            }
             if column.id == FocalMTableColumns.sourceMD, event.clickCount == 1 {
                 handleSourceMDClick(coord: coord, rowID: rowID, column: column); return
             }
@@ -154,6 +185,24 @@ struct FocalMacTableHostView: NSViewRepresentable {
                 handleFilePathDoubleClick(coord: coord, rowID: rowID, column: column); return
             }
             handleMouseDown(event)
+        }
+
+        private func handleUIDClick(coord: CellCoordinate, rowID: RowID, column: ColumnDefinition, point: CGPoint, clickCount: Int) {
+            let cellFrame = screenCellFrame(for: coord)
+            if clickCount == 1 && CellHitZoneEvaluator.entityActionRect(in: cellFrame).contains(point) {
+                selectCell(coord: coord, rowID: rowID, columnID: column.id)
+                let raw = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.uid)
+                let uid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                let copyVal = uid.isEmpty ? rowID.rawValue : uid
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(copyVal, forType: .string)
+                controller.lastSyncNote = "已复制 ID：\(copyVal)"
+                return
+            }
+            selectCell(coord: coord, rowID: rowID, columnID: column.id)
+            if clickCount >= 2 {
+                presentUniqueIDInfoPopover(rowID: rowID, screenFrame: cellFrame)
+            }
         }
 
         private func handleSourceMDClick(coord: CellCoordinate, rowID: RowID, column: ColumnDefinition) {

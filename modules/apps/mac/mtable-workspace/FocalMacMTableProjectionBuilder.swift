@@ -12,6 +12,19 @@ enum FocalMacMTableProjectionBuilder {
         let hierarchyContext: HierarchyTreeRenderContext
         let summary: FocalWeightedProgressSummary
         let childIDsByParent: [RowID: [RowID]]
+        let usesTextFallbackForUID: Bool
+    }
+
+    private static let crockfordChars = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZabcdefghjkmnpqrstvwxyz".unicodeScalars)
+
+    static func isLegacyCrockfordID(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.count == 6 && clean.unicodeScalars.allSatisfy { crockfordChars.contains($0) }
+    }
+
+    static func isRecognizedUID(_ raw: String) -> Bool {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return EntityAndPathFieldCodec.parseUniqueIDComponents(clean) != nil || isLegacyCrockfordID(clean)
     }
 
     static func build(
@@ -115,7 +128,16 @@ enum FocalMacMTableProjectionBuilder {
         for rootID in roots { appendSubtree(rootID) }
         for row in rows where !visitedDFS.contains(row.id) { appendSubtree(row.id) }
 
-        let columns = mode.visibleColumns
+        let hasLegacyUID = rows.contains { row in
+            guard let uid = nonEmpty(row.rawCells[FocalMTableColumns.uid] ?? nil) else { return false }
+            return isLegacyCrockfordID(uid) && EntityAndPathFieldCodec.parseUniqueIDComponents(uid) == nil
+        }
+        let columns = mode.visibleColumns.map { col -> ColumnDefinition in
+            if hasLegacyUID && col.id == FocalMTableColumns.uid {
+                return ColumnDefinition(id: col.id, name: col.name, typeID: .text, isReadOnly: true)
+            }
+            return col
+        }
         let schema = TableSchema(columns: columns)
         let visibleColumnSet = Set(columns.map(\.id))
         var rolledRowIDs: Set<RowID> = []
@@ -124,6 +146,15 @@ enum FocalMacMTableProjectionBuilder {
             var cells: [ColumnID: String?] = [:]
             for (colID, val) in row.rawCells where visibleColumnSet.contains(colID) {
                 cells[colID] = val
+            }
+            if visibleColumnSet.contains(FocalMTableColumns.parentID),
+               let parentID = parentByRow[rowID],
+               let parentRow = rowByID[parentID] {
+                let rawParent = nonEmpty(row.rawCells[FocalMTableColumns.parentID] ?? nil) ?? parentID.rawValue
+                let parentUID = nonEmpty(parentRow.rawCells[FocalMTableColumns.uid] ?? nil) ?? rawParent
+                if let parentTitle = nonEmpty(parentRow.rawCells[FocalMTableColumns.title] ?? nil) {
+                    cells[FocalMTableColumns.parentID] = "\(parentTitle) (\(parentUID))"
+                }
             }
             if !(childrenByParent[rowID] ?? []).isEmpty,
                visibleColumnSet.contains(FocalMTableColumns.progress),
@@ -173,7 +204,13 @@ enum FocalMacMTableProjectionBuilder {
             rolledUpRowIDsByColumn: builtCtx.rolledUpRowIDsByColumn,
             rollupCycleColumnIDs: builtCtx.rollupCycleColumnIDs
         )
-        return Output(snapshot: snapshot, hierarchyContext: ctx, summary: summary, childIDsByParent: childrenByParent)
+        return Output(
+            snapshot: snapshot,
+            hierarchyContext: ctx,
+            summary: summary,
+            childIDsByParent: childrenByParent,
+            usesTextFallbackForUID: hasLegacyUID
+        )
     }
 
     private static func positiveWeight(_ raw: String?) -> Double {

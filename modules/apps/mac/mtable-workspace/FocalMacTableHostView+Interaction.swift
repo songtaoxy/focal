@@ -73,6 +73,19 @@ extension FocalMacTableHostView.Coordinator {
             foldItem.target = self
             foldItem.representedObject = rowID.rawValue
         }
+        menu.addItem(.separator())
+        let setParentItem = menu.addItem(withTitle: "设父任务…", action: #selector(contextSetParent(_:)), keyEquivalent: "")
+        setParentItem.target = self
+        setParentItem.representedObject = [rowID.rawValue, String(coord.row), String(coord.column)]
+        let currentParent = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.parentID).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !currentParent.isEmpty {
+            let rootItem = menu.addItem(withTitle: "移至顶层", action: #selector(contextMoveToRoot(_:)), keyEquivalent: "")
+            rootItem.target = self
+            rootItem.representedObject = rowID.rawValue
+        }
+        let addChildItem = menu.addItem(withTitle: "新增子任务", action: #selector(contextAddChildTask(_:)), keyEquivalent: "")
+        addChildItem.target = self
+        addChildItem.representedObject = rowID.rawValue
         if column.typeID == .singleSelect, !column.options.isEmpty {
             let sub = NSMenu(title: column.name)
             for opt in column.options {
@@ -161,6 +174,53 @@ extension FocalMacTableHostView.Coordinator {
     @objc func contextSetOption(_ sender: NSMenuItem) {
         guard let args = sender.representedObject as? [String], args.count == 3 else { return }
         Task { [weak self] in await self?.controller.setCellValue(rowID: RowID(args[0]), columnID: ColumnID(args[1]), value: args[2]) }
+    }
+
+    @objc func contextSetParent(_ sender: NSMenuItem) {
+        guard let args = sender.representedObject as? [String], args.count == 3,
+              let row = Int(args[1]), let col = Int(args[2]) else { return }
+        let frame = screenCellFrame(for: CellCoordinate(row: row, column: col))
+        presentParentPickerPopover(rowID: RowID(args[0]), screenFrame: frame)
+    }
+
+    @objc func contextMoveToRoot(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.controller.setCellValue(rowID: RowID(raw), columnID: FocalMTableColumns.parentID, value: nil)
+            self.controller.lastSyncNote = "已移至顶层"
+        }
+    }
+
+    @objc func contextAddChildTask(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        let parentRowID = RowID(raw)
+        let alert = NSAlert()
+        alert.messageText = "新增子任务"
+        let parentTitle = controller.rawValue(rowID: parentRowID, columnID: FocalMTableColumns.title)
+        alert.informativeText = parentTitle.isEmpty ? "将自动关联当前任务为父任务。" : "将自动归属到「\(parentTitle)」。"
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        input.placeholderString = "输入子任务标题"
+        alert.accessoryView = input
+        alert.addButton(withTitle: "创建")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let title = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        let uid = controller.rawValue(rowID: parentRowID, columnID: FocalMTableColumns.uid).trimmingCharacters(in: .whitespacesAndNewlines)
+        let parentToken = uid.isEmpty ? parentRowID.rawValue : uid
+        Task { [weak self] in
+            guard let self, let coord = self.controller.syncCoordinator else { return }
+            do {
+                let childID = try await coord.insertLightweightTodo(title: title, extraCells: [FocalMTableColumns.parentID: parentToken])
+                if self.controller.collapsedRowIDs.contains(parentRowID) { self.controller.toggleCollapse(rowID: parentRowID) }
+                await self.controller.reloadFromStore(coord)
+                self.controller.selectedRowID = childID
+                self.controller.lastSyncNote = "已新增子任务"
+            } catch {
+                self.controller.errorMessage = "新增子任务失败：\(error.localizedDescription)"
+            }
+        }
     }
 }
 #endif

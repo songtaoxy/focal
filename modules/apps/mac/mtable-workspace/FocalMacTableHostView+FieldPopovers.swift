@@ -20,7 +20,11 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
         let typeID = column.typeID
 
         let viewController: NSViewController?
-        if typeID == .date || typeID == ExtendedFieldTypeID.dateTime.fieldTypeID {
+        if column.id == FocalMTableColumns.parentID {
+            viewController = makeReferencePickerPopover(rowID: rowID, columnID: column.id, isMultiSelect: false)
+        } else if column.id == FocalMTableColumns.dependsOn {
+            viewController = makeReferencePickerPopover(rowID: rowID, columnID: column.id, isMultiSelect: true)
+        } else if typeID == .date || typeID == ExtendedFieldTypeID.dateTime.fieldTypeID {
             let includeTime = typeID == ExtendedFieldTypeID.dateTime.fieldTypeID
             viewController = makeDatePickerPopover(
                 initialRaw: initial,
@@ -46,15 +50,30 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
         }
 
         guard let contentVC = viewController else { return false }
-        dismissActiveFieldPopover()
+        showFieldPopover(contentVC, relativeTo: screenFrame)
+        return true
+    }
 
+    func presentParentPickerPopover(rowID: RowID, screenFrame: CGRect) {
+        let vc = makeReferencePickerPopover(rowID: rowID, columnID: FocalMTableColumns.parentID, isMultiSelect: false)
+        showFieldPopover(vc, relativeTo: screenFrame)
+    }
+
+    func presentUniqueIDInfoPopover(rowID: RowID, screenFrame: CGRect) {
+        let raw = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.uid)
+        let uid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let vc = WorkspaceUniqueIDInfoPopover(rawID: uid.isEmpty ? rowID.rawValue : uid)
+        showFieldPopover(vc, relativeTo: screenFrame)
+    }
+
+    private func showFieldPopover(_ contentVC: NSViewController, relativeTo screenFrame: CGRect) {
+        dismissActiveFieldPopover()
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = contentVC
         activeFieldPopover = popover
-
         let anchorRect = CGRect(
             x: screenFrame.minX,
             y: screenFrame.minY,
@@ -62,7 +81,6 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
             height: max(20, screenFrame.height)
         )
         popover.show(relativeTo: anchorRect, of: surfaceView, preferredEdge: .maxY)
-        return true
     }
 
     func dismissActiveFieldPopover() {
@@ -168,6 +186,39 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
             startInEditMode: initialRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             onCommit: { [weak self] updated in
                 self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
+            }
+        )
+    }
+
+    private func makeReferencePickerPopover(
+        rowID: RowID,
+        columnID: ColumnID,
+        isMultiSelect: Bool
+    ) -> FocalTaskReferencePickerPopover {
+        let raw = controller.rawValue(rowID: rowID, columnID: columnID)
+        let initialIDs = isMultiSelect
+            ? FocalTaskReferencePickerModel.parseCommaIDs(raw)
+            : (raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [raw.trimmingCharacters(in: .whitespacesAndNewlines)])
+        let candidates = FocalTaskReferencePickerModel.buildCandidates(
+            rows: controller.baseRows,
+            excludingRowID: rowID,
+            excludeDescendants: !isMultiSelect,
+            excludeDependents: isMultiSelect
+        )
+        return FocalTaskReferencePickerPopover(
+            isMultiSelect: isMultiSelect,
+            candidates: candidates,
+            initialSelectedIDs: initialIDs,
+            palette: surfaceView.palette,
+            onCommitSingle: { [weak self] selected in
+                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: selected)
+            },
+            onCommitMulti: { [weak self] selected in
+                let formatted = FocalTaskReferencePickerModel.formatCommaIDs(selected)
+                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: formatted.isEmpty ? nil : formatted)
+            },
+            onDismiss: { [weak self] in
+                self?.dismissActiveFieldPopover()
             }
         )
     }

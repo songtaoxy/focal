@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import FocalVaultBridge
 import Foundation
 import MTableKernel
 import MTableLayout
@@ -73,6 +74,27 @@ extension FocalMacTableHostView.Coordinator {
             idealWidth: geometry.contentWidth, firstColumnWidth: firstColW, scrollOffsetX: scrollX
         )
         surfaceView.renderFrame(geometry: geometry, viewportRect: viewport, widthResult: widthResult)
+        updateUIDCopyOverlay(viewportHeight: h, viewportWidth: w)
+    }
+
+    private func updateUIDCopyOverlay(viewportHeight: Double, viewportWidth: Double) {
+        guard let overlay = container?.uidOverlay else { return }
+        guard let uidCol = snapshot.schema.columns.firstIndex(where: { $0.id == FocalMTableColumns.uid && $0.typeID == .text }),
+              snapshot.rowCount > 0 else {
+            if !overlay.rects.isEmpty { overlay.rects = []; overlay.needsDisplay = true }
+            return
+        }
+        var rects: [NSRect] = []
+        for idx in 0..<snapshot.rowCount {
+            let frame = screenCellFrame(for: CellCoordinate(row: idx + 1, column: uidCol))
+            if frame.maxY <= Self.headerHeight { continue }
+            if frame.minY >= viewportHeight { break }
+            if frame.maxX <= 0 || frame.minX >= viewportWidth { continue }
+            rects.append(CellHitZoneEvaluator.entityActionRect(in: frame))
+        }
+        overlay.tint = surfaceView.palette.secondaryText.nsColor.withAlphaComponent(0.75)
+        overlay.rects = rects
+        overlay.needsDisplay = true
     }
 
     static func makeGeometry(
