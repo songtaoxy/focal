@@ -4,7 +4,9 @@ import FocalCore
 import FocalVaultBridge
 import Foundation
 import MTableKernel
+import MTableMacWorkbench
 import MTableSurface
+import MTableWorkbench
 
 /// Main-actor session controller bridging `FocalMTableSchemaBootstrap`, `VaultSyncCoordinator`,
 /// dual-mode `ViewID` switching, `parent_id` folding, and weighted progress rollup.
@@ -53,6 +55,10 @@ final class FocalMacMTableSessionController: ObservableObject {
 
     var syncCoordinator: VaultSyncCoordinator?
     let graphIndexService = FocalMacGraphIndexService()
+    let workbenchController = FocalMacWorkbenchStateController()
+    @Published var groupHeadersByRowIndex: [Int: GridGroupHeaderInfo] = [:]
+    @Published var groupCounts: [(label: String, count: Int)] = []
+    @Published var activeSortSummary: String = "未排序"
     var tableStores: [String: PackageStore] = [:]
     var baseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
     var contactsBaseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
@@ -71,12 +77,30 @@ final class FocalMacMTableSessionController: ObservableObject {
         let contactsBase = BaseArenaSnapshot(datasetID: FocalMTableIdentifiers.contactsDatasetID, generation: 0, schema: contactsSchema, rows: [])
         self.contactsSnapshot = DatasetSnapshot(base: contactsBase, schema: contactsSchema)
         self.hierarchyContext = HierarchyTreeRenderContext(isTreeMode: true, treeColumnIndex: 1, rowsByIndex: [:], collapsedRowIDs: [])
+        self.workbenchController.seedTasksDefaults(mode: initialMode, schema: FocalMTableSchemaBootstrap.tasksSchema)
+    }
+
+    var activeTasksViewID: ViewID {
+        workbenchController.activeViewID(for: FocalMTableIdentifiers.primaryTableID) ?? mode.viewID
+    }
+
+    func selectTasksView(_ viewID: ViewID) {
+        if let mapped = workbenchController.selectView(
+            tableID: FocalMTableIdentifiers.primaryTableID,
+            viewID: viewID,
+            schema: FocalMTableSchemaBootstrap.tasksSchema
+        ) {
+            mode = mapped
+            UserDefaults.standard.set(mapped.rawValue, forKey: Self.modeDefaultsKey)
+        }
+        rebuildProjection()
     }
 
     func switchMode(_ next: FocalMacComplexityMode) {
-        guard mode != next else { return }
+        guard mode != next || activeTasksViewID != next.viewID else { return }
         mode = next
         UserDefaults.standard.set(next.rawValue, forKey: Self.modeDefaultsKey)
+        workbenchController.syncTasksMode(next, schema: FocalMTableSchemaBootstrap.tasksSchema)
         rebuildProjection()
     }
 
@@ -230,16 +254,22 @@ final class FocalMacMTableSessionController: ObservableObject {
     }
 
     func rebuildProjection() {
+        let tid = FocalMTableIdentifiers.primaryTableID
         let projection = FocalMacMTableProjectionBuilder.build(
             rows: baseRows,
             mode: mode,
             collapsedRowIDs: collapsedRowIDs,
-            revision: sourceRevision &+ renderRevision &+ 1
+            revision: sourceRevision &+ renderRevision &+ 1,
+            workbenchState: workbenchController.workbenchState(for: tid),
+            visibleColumnIDsOverride: workbenchController.activeVisibleColumnIDs(for: tid, schema: FocalMTableSchemaBootstrap.tasksSchema)
         )
         childIDsByParent = projection.childIDsByParent
         renderedSnapshot = projection.snapshot
         hierarchyContext = projection.hierarchyContext
         summary = projection.summary
+        groupHeadersByRowIndex = projection.groupHeadersByRowIndex
+        groupCounts = projection.groupCounts
+        activeSortSummary = projection.sortSummary
         rowCount = baseRows.count
         renderRevision &+= 1
     }

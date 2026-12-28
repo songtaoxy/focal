@@ -27,6 +27,7 @@ import MTableKernel
 import MTableLayout
 import MTableMacWorkbench
 import MTableSurface
+import MTableWorkbench
 import VellumKernel
 import VellumLite
 
@@ -521,7 +522,40 @@ func runAll() async throws {
     expect(graphService.incomingReferenceCount(toTableID: custSheet.id, rowID: custRowID) == 0 && !graphService.isRowReferenced(tableID: custSheet.id, rowID: custRowID), "clearing reference must drop incomingReferenceCount to 0")
     graphService.reset()
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK)")
+    // 10. P4 ViewStore builtin presets, persistence & workbench projection (search/filter/sort/group)
+    let wbCtrl = FocalMacWorkbenchStateController()
+    let tasksSchema = FocalMTableSchemaBootstrap.tasksSchema
+    wbCtrl.attach(packageURL: pkgURL, initialTasksMode: .lightList, tasksSchema: tasksSchema)
+    let presetIDs = Set(wbCtrl.viewSpaceItems(for: FocalMTableIdentifiers.primaryTableID).map(\.id))
+    expect(presetIDs.contains(FocalMTableIdentifiers.lightListViewID), "builtin presets must include lightListViewID")
+    expect(presetIDs.contains(FocalMTableIdentifiers.projectEngineeringViewID), "builtin presets must include projectEngineeringViewID")
+    expect(wbCtrl.selectView(tableID: FocalMTableIdentifiers.primaryTableID, viewID: FocalMTableIdentifiers.projectEngineeringViewID, schema: tasksSchema) == .projectEng, "selectView must map projectEngineeringViewID to .projectEng")
+    let baseDocURL = pkgURL.appendingPathComponent(FocalMacWorkbenchStateController.baseViewsRelativePath)
+    let savedDoc = try JSONDecoder().decode(PackageViewDocument.self, from: Data(contentsOf: baseDocURL))
+    expect(savedDoc.views.contains(where: { $0.id == FocalMTableIdentifiers.lightListViewID }) && savedDoc.views.contains(where: { $0.id == FocalMTableIdentifiers.projectEngineeringViewID }), "PackageViewDocument must persist both builtin preset views")
+    let customView = try wbCtrl.saveCustomView(tableID: FocalMTableIdentifiers.primaryTableID, name: "阻塞聚焦", datasetID: FocalMTableIdentifiers.tasksDatasetID, schema: tasksSchema)
+    let wbReload = FocalMacWorkbenchStateController()
+    wbReload.attach(packageURL: pkgURL, initialTasksMode: .lightList, tasksSchema: tasksSchema)
+    expect(wbReload.viewSpaceItems(for: FocalMTableIdentifiers.primaryTableID).contains(where: { $0.id == customView.id }), "custom view must round-trip via views/viewspace.json")
+    var blockedBuiltinDelete = false
+    do { try wbReload.deleteCustomView(tableID: FocalMTableIdentifiers.primaryTableID, viewID: FocalMTableIdentifiers.lightListViewID) } catch ViewSpaceMutationError.builtinReadOnly { blockedBuiltinDelete = true }
+    expect(blockedBuiltinDelete, "deleting builtin preset view must throw builtinReadOnly")
+    try wbReload.deleteCustomView(tableID: FocalMTableIdentifiers.primaryTableID, viewID: customView.id)
+
+    var searchWB = TableWorkbenchState(); searchWB.searchQuery = "孙节点"
+    let searchProj = FocalMacMTableProjectionBuilder.build(rows: dagRows, mode: .projectEng, collapsedRowIDs: [], revision: 10, workbenchState: searchWB)
+    expect(searchProj.matchedRowCount == 1 && searchProj.snapshot.rowCount == 3, "search projection must retain ancestor chain for matched child")
+    var filterWB = TableWorkbenchState(); filterWB.filterRules = [TableFilterRule(columnID: FocalMTableColumns.status, op: .equals, value: "done")]
+    let filterProj = FocalMacMTableProjectionBuilder.build(rows: dagRows, mode: .projectEng, collapsedRowIDs: [], revision: 11, workbenchState: filterWB)
+    expect(filterProj.matchedRowCount == 1 && filterProj.snapshot.rowID(at: 0) == rOther, "filter projection must match done row")
+    var sortWB = TableWorkbenchState(); sortWB.multiSorts = [SortKey(columnID: FocalMTableColumns.code, direction: .descending)]
+    let sortProj = FocalMacMTableProjectionBuilder.build(rows: dagRows, mode: .projectEng, collapsedRowIDs: [], revision: 12, workbenchState: sortWB)
+    expect(sortProj.snapshot.rowID(at: 0) == rOther && sortProj.sortSummary.contains("↓"), "multi-sort descending must order roots and keep sortSummary")
+    var groupWB = TableWorkbenchState(); groupWB.groupByColumnID = FocalMTableColumns.status
+    let groupProj = FocalMacMTableProjectionBuilder.build(rows: dagRows, mode: .projectEng, collapsedRowIDs: [], revision: 13, workbenchState: groupWB)
+    expect(!groupProj.groupHeadersByRowIndex.isEmpty && groupProj.groupCounts.count == 4 && !groupProj.hierarchyContext.isTreeMode, "groupBy projection must produce group headers/counts and disable tree connector lines")
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK)")
 }
 
 await MainActor.run {
@@ -568,6 +602,8 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableModels.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacSheetCatalogModels.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder+Workbench.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacWorkbenchStateController.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerModel.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sync.swift" \

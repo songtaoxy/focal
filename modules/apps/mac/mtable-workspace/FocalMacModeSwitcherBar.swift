@@ -125,9 +125,9 @@ struct FocalMacModeSwitcherCapsule: View {
 
     private func modeCapsule(_ item: FocalMacComplexityMode) -> some View {
         let isTasksActive = (controller.activeTableID == FocalMTableIdentifiers.primaryTableID)
-        let isActive = (isTasksActive && controller.mode == item)
+        let isActive = (isTasksActive && controller.activeTasksViewID == item.viewID)
         return Button {
-            controller.switchMode(item)
+            controller.selectTasksView(item.viewID)
             if !isTasksActive {
                 controller.switchSheet(to: FocalMTableIdentifiers.primaryTableID)
             }

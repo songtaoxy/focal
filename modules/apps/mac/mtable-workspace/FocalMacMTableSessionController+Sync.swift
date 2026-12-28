@@ -16,6 +16,7 @@ extension FocalMacMTableSessionController {
             activeVaultRootURL = nil
             baseRows = []
             graphIndexService.reset()
+            workbenchController.reset(tasksMode: mode, tasksSchema: FocalMTableSchemaBootstrap.tasksSchema)
             resetSheetCatalogState()
             rebuildProjection()
             return
@@ -36,6 +37,7 @@ extension FocalMacMTableSessionController {
             sourceRevision = snap.token.revision
             recordPrimarySheetState(snapshot: snap, rows: baseRows, sourceRevision: sourceRevision)
             await loadSheetCatalog(vaultRootURL: nextURL)
+            workbenchController.attach(packageURL: activePackageURL, initialTasksMode: mode, tasksSchema: FocalMTableSchemaBootstrap.tasksSchema)
             syncGraphIndex()
             lastSyncNote = "已同步 \(baseRows.count) 条（新增 \(report.insertedCount) / 更新 \(report.updatedCount)）"
             rebuildProjection()
