@@ -204,6 +204,15 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         return ordered.isEmpty ? nil : ordered
     }
 
+    func replaceViewSpaceItem(_ updated: ViewSpaceItem, for tableID: String) {
+        guard var items = viewSpaceItemsByTableID[tableID], let idx = items.firstIndex(where: { $0.id == updated.id }) else { return }
+        items[idx] = updated
+        viewSpaceItemsByTableID[tableID] = items
+        var store = viewStore(for: tableID)
+        store.updateView(updated.config)
+        viewStoresByTableID[tableID] = store
+    }
+
     func updateWorkbenchState(for tableID: String, _ mutate: (inout TableWorkbenchState) -> Void) {
         var next = statesByTableID[tableID] ?? TableWorkbenchState()
         mutate(&next)

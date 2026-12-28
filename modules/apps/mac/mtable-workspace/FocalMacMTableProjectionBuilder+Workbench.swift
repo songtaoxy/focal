@@ -79,7 +79,8 @@ extension FocalMacMTableProjectionBuilder {
             mode: mode,
             fullColumns: fullColumns,
             overrideIDs: visibleColumnIDsOverride,
-            hiddenIDs: state.hiddenColumnIDs
+            hiddenIDs: state.hiddenColumnIDs,
+            columnOrder: state.columnOrder
         )
         let visibleSet = Set(targetColumns.map(\.id))
 
@@ -198,6 +199,8 @@ extension FocalMacMTableProjectionBuilder {
         if !state.filterRules.isEmpty { return true }
         if !state.effectiveMultiSorts.isEmpty { return true }
         if state.groupByColumnID != nil { return true }
+        if !state.hiddenColumnIDs.isEmpty { return true }
+        if !state.columnOrder.isEmpty { return true }
         if let override = visibleColumnIDsOverride, override != mode.visibleColumnIDs { return true }
         return false
     }
@@ -206,11 +209,16 @@ extension FocalMacMTableProjectionBuilder {
         mode: FocalMacComplexityMode,
         fullColumns: [ColumnDefinition],
         overrideIDs: [ColumnID]?,
-        hiddenIDs: Set<ColumnID>
+        hiddenIDs: Set<ColumnID>,
+        columnOrder: [ColumnID]
     ) -> [ColumnDefinition] {
         let lookup = Dictionary(uniqueKeysWithValues: fullColumns.map { ($0.id, $0) })
         let baseIDs = overrideIDs ?? mode.visibleColumnIDs
-        let cols = baseIDs.compactMap { lookup[$0] }.filter { !hiddenIDs.contains($0.id) }
+        let baseCols = baseIDs.compactMap { lookup[$0] }
+        let orderedCols = columnOrder.isEmpty
+            ? baseCols
+            : WorkspaceColumnOrderSupport.orderedColumns(in: baseCols, order: columnOrder)
+        let cols = orderedCols.filter { !hiddenIDs.contains($0.id) }
         return cols.isEmpty ? mode.visibleColumns : cols
     }
 

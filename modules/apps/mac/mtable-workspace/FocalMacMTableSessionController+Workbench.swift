@@ -79,6 +79,7 @@ extension FocalMacMTableSessionController {
             || state.groupByColumnID != nil
             || !state.effectiveMultiSorts.isEmpty
             || !state.hiddenColumnIDs.isEmpty
+            || !state.columnOrder.isEmpty
         guard needsProjection else {
             return ActiveSheetProjection(
                 snapshot: baseSnapshot,
@@ -207,7 +208,7 @@ extension FocalMacMTableSessionController {
     }
 
     private func persistActiveCustomViewIfNeeded(tableID: String) {
-        try? workbenchController.saveTable(tableID: tableID)
+        persistActiveCustomViewState(tableID: tableID)
     }
 }
 #endif

@@ -69,15 +69,14 @@ struct FocalMacTableHostView: NSViewRepresentable {
         let surfaceView: MTableSurfaceView
         let rowSelectionOverlay = RowMultiSelectOverlay()
         let uidOverlay = UIDCopyIconOverlay()
+        let headerReorderOverlay = HeaderColumnReorderOverlay()
         var onLayoutChange: (() -> Void)?
 
         init(surfaceView: MTableSurfaceView) {
             self.surfaceView = surfaceView
             super.init(frame: .zero)
             wantsLayer = true
-            addSubview(surfaceView)
-            addSubview(rowSelectionOverlay)
-            addSubview(uidOverlay)
+            [surfaceView, rowSelectionOverlay, uidOverlay, headerReorderOverlay].forEach { addSubview($0) }
         }
 
         @available(*, unavailable)
@@ -85,9 +84,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            surfaceView.frame = bounds
-            rowSelectionOverlay.frame = bounds
-            uidOverlay.frame = bounds
+            [surfaceView, rowSelectionOverlay, uidOverlay, headerReorderOverlay].forEach { $0.frame = bounds }
             onLayoutChange?()
         }
     }
@@ -117,6 +114,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
         var editingTarget: (rowID: RowID, columnID: ColumnID)?
         var activeFieldPopover: NSPopover?
         var activeColumnResize: ColumnResizeDragState?
+        var activeHeaderDrag: HeaderColumnDragState?
         var rowDragStartPoint: CGPoint?
         var rowDragAnchorRow: Int?
         var rowDragMarqueeRect: CGRect?
@@ -176,11 +174,13 @@ struct FocalMacTableHostView: NSViewRepresentable {
             surfaceView.onMouseDragged = { [weak self] event in
                 guard let self else { return }
                 if self.handleColumnResizeMouseDragged(event) { return }
+                if self.handleHeaderDragMouseDragged(event) { return }
                 _ = self.handleMultiSelectMouseDragged(event)
             }
             surfaceView.onMouseUp = { [weak self] event in
                 guard let self else { return }
                 if self.handleColumnResizeMouseUp(event) { return }
+                if self.handleHeaderDragMouseUp(event) { return }
                 _ = self.handleMultiSelectMouseUp(event)
             }
             surfaceView.onMouseExited = { [weak self] _ in self?.handleColumnResizeMouseExited() }

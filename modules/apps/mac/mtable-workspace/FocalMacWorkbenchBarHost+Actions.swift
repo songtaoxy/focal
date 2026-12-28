@@ -38,6 +38,7 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         let vc = TableFieldsManagerSheetController(
             columns: schema.columns,
             hiddenIDs: state.hiddenColumnIDs,
+            columnOrder: state.columnOrder,
             visibleSystemColumns: state.visibleSystemColumns,
             showRowNumberOverride: state.showRowNumberOverride,
             isLocked: state.isLocked,
@@ -45,6 +46,12 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             onApply: { [weak self] nextHidden in
                 guard let self, let nextHidden else { return }
                 self.controller.setHiddenColumns(nextHidden, for: tid)
+            },
+            onApplyOrder: { [weak self] nextHidden, nextOrder in
+                guard let self, let nextHidden else { return }
+                self.controller.setColumnsVisibilityAndOrder(
+                    hiddenIDs: nextHidden, columnOrder: nextOrder, for: tid
+                )
             },
             onSystemColumnsChange: { [weak self] nextSys, rowNumOverride in
                 self?.controller.mutateActiveWorkbenchState { state in
@@ -147,7 +154,8 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             widthMode: .freeWidth,
             multiSorts: item.config.sorts,
             businessType: item.businessType,
-            isDefault: item.isDefault
+            isDefault: item.isDefault,
+            columnOrder: item.config.columnOrder
         )
     }
 
