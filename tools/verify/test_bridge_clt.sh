@@ -68,7 +68,7 @@ func run() async throws {
     let primaryLoaded = try LegacyPackageReader.load(at: first.packageURL)
     let viewNames = Set(primaryLoaded.views.map(\.name))
     expect(viewNames.contains("轻量清单") && viewNames.contains("项目工程"), "missing built-in view presets: \(viewNames)")
-    expect(primaryLoaded.snapshot.schema.columns.count == 21, "expected 21 task columns, got \(primaryLoaded.snapshot.schema.columns.count)")
+    expect(primaryLoaded.snapshot.schema.columns.count == 44, "expected 44 task columns, got \(primaryLoaded.snapshot.schema.columns.count)")
 
     // 2. Idempotent re-open
     let second = try FocalMTableSchemaBootstrap.bootstrap(vaultRootURL: tempVault, sidecarPolicy: sidecarPolicy)
@@ -440,7 +440,7 @@ func run() async throws {
     expect(healedVaultMove.matchedStrategy == .crossMachineSuffixFallback, "expected suffix fallback after Vault move, got \(healedVaultMove)")
     expect(healedVaultMove.pendingCorrectionPath == "tasks/sub/deep/alpha-renamed.md", "expected healed rel path after Vault move")
 
-    print("Bridge CLT verification PASSED (tables=3, views=2, columns=21, roundtrip=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop).")
+    print("Bridge CLT verification PASSED (tables=3, views=2, columns=44, roundtrip=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop).")
 }
 
 final class TestOutcome: @unchecked Sendable {
@@ -484,3 +484,4 @@ swiftc \
   -lsqlite3
 
 "${WORK_DIR}/bridge_test" "$REPO_ROOT"
+bash "${REPO_ROOT}/tools/verify/test_bridge_schema_migration_clt.sh"
