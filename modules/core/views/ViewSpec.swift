@@ -234,7 +234,7 @@ public struct ViewSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
         id: "today-focus",
         title: "Today Focus",
         filter: ViewFilterSpec(statuses: [.todo, .doing, .blocked], includePrivate: true),
-        groupBy: .priority,
+        groupBy: .none,
         sortBy: .due,
         columns: ["status", "title", "priority", "owner", "progress", "risk", "due", "est", "act", "module"],
         showLeafRollup: true

@@ -56,7 +56,7 @@ extension FocalMacMTableProjectionBuilder {
         })
 
         // Include ancestors of matched rows when displaying tree mode so hierarchy stays connected.
-        let effectiveGroupByID = state.groupByColumnID ?? sidebarContext?.effectiveGroupByColumnID
+        let effectiveGroupByID = state.groupByColumnID
         let isGrouped = (effectiveGroupByID != nil)
         var includedIDs = directMatchIDs
         if !isGrouped && (!query.isEmpty || !state.filterRules.isEmpty || hasSidebarFilter) {

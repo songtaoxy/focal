@@ -171,8 +171,21 @@ extension FocalMacMTableSessionController {
             includePrivate: includePrivate
         )
         guard sidebarFilterContext != next else { return }
+        let viewSpecChanged = (sidebarFilterContext.viewSpec?.id != next.viewSpec?.id)
+            || (sidebarFilterContext.viewSpec?.groupBy != next.viewSpec?.groupBy)
         sidebarFilterContext = next
-        rebuildProjection()
+        if viewSpecChanged {
+            let tid = FocalMTableIdentifiers.primaryTableID
+            let nextGroupBy = next.effectiveGroupByColumnID
+            ensureWorkbenchLoaded(for: tid)
+            workbenchController.updateWorkbenchState(for: tid) { state in
+                state.groupByColumnID = nextGroupBy
+                state.collapsedGroupKeys.removeAll()
+            }
+            notifyWorkbenchChanged(for: tid)
+        } else {
+            rebuildProjection()
+        }
         pruneStaleSelection()
     }
 
