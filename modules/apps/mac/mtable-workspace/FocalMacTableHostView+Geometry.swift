@@ -13,8 +13,7 @@ extension FocalMacTableHostView.Coordinator {
         commitAndEndInlineEdit(save: true)
         dismissActiveFieldPopover()
         selection = RectangularSelection(single: coord)
-        controller.selectedRowID = rowID
-        controller.selectedColumnID = columnID
+        controller.selectSingleRow(rowID, columnID: columnID)
         pushSnapshotAndRender()
     }
 
@@ -74,6 +73,7 @@ extension FocalMacTableHostView.Coordinator {
             idealWidth: geometry.contentWidth, firstColumnWidth: firstColW, scrollOffsetX: scrollX
         )
         surfaceView.renderFrame(geometry: geometry, viewportRect: viewport, widthResult: widthResult)
+        updateRowSelectionOverlay(viewportHeight: h, viewportWidth: w)
         updateUIDCopyOverlay(viewportHeight: h, viewportWidth: w)
     }
 

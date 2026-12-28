@@ -17,6 +17,7 @@ extension FocalMacTableHostView.Coordinator {
               let rowID = snapshot.rowID(at: coord.row - 1),
               coord.column < snapshot.schema.columns.count else {
             selection = nil
+            controller.clearSelection()
             pushSnapshotAndRender()
             return
         }
@@ -26,10 +27,7 @@ extension FocalMacTableHostView.Coordinator {
             controller.toggleCollapse(rowID: rowID)
             return
         }
-        selection = RectangularSelection(single: coord)
-        controller.selectedRowID = rowID
-        controller.selectedColumnID = column.id
-        pushSnapshotAndRender()
+        if applyClickSelection(event: event, coord: coord, rowID: rowID, columnID: column.id) { return }
 
         if column.id == FocalMTableColumns.status, event.clickCount == 1 {
             Task { [weak self] in await self?.controller.toggleRowDone(rowID: rowID) }
@@ -53,9 +51,12 @@ extension FocalMacTableHostView.Coordinator {
               let rowID = snapshot.rowID(at: coord.row - 1),
               coord.column < snapshot.schema.columns.count else { return }
         let column = snapshot.schema.columns[coord.column]
+        if controller.selectedRowIDs.count > 1 && controller.selectedRowIDs.contains(rowID) {
+            presentBatchContextMenu(event: event)
+            return
+        }
         selection = RectangularSelection(single: coord)
-        controller.selectedRowID = rowID
-        controller.selectedColumnID = column.id
+        controller.selectSingleRow(rowID, columnID: column.id)
         pushSnapshotAndRender()
 
         let menu = NSMenu(title: "任务操作")
@@ -97,10 +98,15 @@ extension FocalMacTableHostView.Coordinator {
             parent.submenu = sub
             menu.addItem(parent)
         }
+        menu.addItem(.separator())
+        let delItem = menu.addItem(withTitle: "删除任务…", action: #selector(contextDeleteSingleRow(_:)), keyEquivalent: "")
+        delItem.target = self
+        delItem.representedObject = rowID.rawValue
         NSMenu.popUpContextMenu(menu, with: event, for: surfaceView)
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
+        if handleMultiSelectKeyDown(event) { return true }
         guard editingTarget == nil, let current = selection?.anchor else { return false }
         let maxRow = max(1, snapshot.rowCount)
         let maxCol = max(0, snapshot.schema.columns.count - 1)

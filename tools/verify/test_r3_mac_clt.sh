@@ -395,7 +395,63 @@ func runAll() async throws {
     reloadedStore.resetToDefault()
     expect(reloadedStore.configuration == .defaultConfiguration, "resetToDefault must restore default order and visibility")
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK)")
+    // P3: Multi-select row selection helpers, batch status/field updates, impact preview, and safe delete
+    let selA = try await coord.insertLightweightTodo(title: "批量任务 A")
+    let selB = try await coord.insertLightweightTodo(title: "批量任务 B", extraCells: [FocalMTableColumns.parentID: selA.rawValue])
+    let selC = try await coord.insertLightweightTodo(title: "批量任务 C")
+    let p3MDName = "focal-r3-p3-\(UUID().uuidString.prefix(8)).md"
+    let p3MDURL = root.appendingPathComponent("inbox/\(p3MDName)")
+    try fm.createDirectory(at: p3MDURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try """
+    ---
+    task: Y
+    id: r3p3md
+    title: 带文件批量任务
+    status: todo
+    ---
+    内容
+    """.write(to: p3MDURL, atomically: true, encoding: .utf8)
+    _ = try await coord.ingestMarkdown(at: p3MDURL)
+    let batchSession = FocalMacMTableSessionController()
+    batchSession.syncCoordinator = coord
+    batchSession.activeVaultRootURL = root
+    await batchSession.reloadFromStore(coord)
+    batchSession.selectSingleRow(selA)
+    expect(batchSession.selectedRowIDs == [selA], "single row selection must sync selectedRowIDs")
+    batchSession.toggleRowInSelection(selC)
+    expect(batchSession.selectedRowIDs == [selA, selC], "cmd-click toggle must add discrete row")
+    batchSession.toggleRowInSelection(selA)
+    expect(batchSession.selectedRowIDs == [selC], "cmd-click toggle must remove existing row")
+    batchSession.selectAllVisibleRows()
+    expect(batchSession.selectedRowIDs.count == batchSession.renderedSnapshot.rowCount, "cmd-A must select all visible rows")
+    batchSession.clearSelection()
+    expect(batchSession.selectedRowIDs.isEmpty && batchSession.selectedRowID == nil, "Esc must clear selection")
+    let visIDs = batchSession.visibleRowIDsInOrder()
+    if visIDs.count >= 3 {
+        batchSession.selectSingleRow(visIDs[0])
+        batchSession.selectRowRange(to: visIDs[2])
+        expect(batchSession.selectedRowIDs == Set(visIDs[0...2]), "Shift-click range must select contiguous visible rows")
+    }
+    guard let p3MDRow = batchSession.baseRows.first(where: { ($0.rawCells[FocalMTableColumns.uid] ?? nil) == "r3p3md" })?.id else {
+        fatalError("missing r3p3md row")
+    }
+    batchSession.selectRows([selA, p3MDRow], anchor: selA, focus: p3MDRow)
+    await batchSession.batchSetStatus(to: "done")
+    expect(batchSession.rawValue(rowID: selA, columnID: FocalMTableColumns.status) == "done", "batchSetStatus must mark row done")
+    expect(batchSession.rawValue(rowID: p3MDRow, columnID: FocalMTableColumns.progress) == "100", "batchSetStatus done must set progress=100")
+    await batchSession.batchUpdateField(columnID: FocalMTableColumns.priority, value: "p1")
+    expect(batchSession.rawValue(rowID: selA, columnID: FocalMTableColumns.priority) == "p1", "batchUpdateField must update priority")
+    let impact = batchSession.computeDeleteImpact(for: [selA, p3MDRow])
+    expect(impact.rowCount == 2 && impact.promotedChildCount == 1 && impact.linkedMarkdownCount == 1, "delete impact must report 2 rows, 1 child, 1 .md")
+    let keepReport = await batchSession.deleteRows([selA], promoteChildrenToRoot: true, trashLinkedMarkdown: false)
+    expect(keepReport?.promotedChildRowIDs == [selB], "deleting parent must promote unselected child")
+    expect(batchSession.rawValue(rowID: selB, columnID: FocalMTableColumns.parentID).isEmpty, "promoted child parent_id must be cleared")
+    let trashReport = await batchSession.deleteRows([p3MDRow], promoteChildrenToRoot: true, trashLinkedMarkdown: true)
+    expect(trashReport?.trashedMarkdownPaths.count == 1 && !fm.fileExists(atPath: p3MDURL.path), "trash delete must move .md to Trash")
+    let trashedP3 = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/\(p3MDName)")
+    if fm.fileExists(atPath: trashedP3.path) { try? fm.removeItem(at: trashedP3) }
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK)")
 }
 
 await MainActor.run {
@@ -444,6 +500,8 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerModel.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sync.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Batch.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Contacts.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalSourceDrawerView.swift" \

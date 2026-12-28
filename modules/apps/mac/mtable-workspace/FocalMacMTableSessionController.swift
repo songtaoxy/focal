@@ -25,10 +25,14 @@ final class FocalMacMTableSessionController: ObservableObject {
     @Published private(set) var summary: FocalWeightedProgressSummary = .init()
     @Published private(set) var collapsedRowIDs: Set<RowID> = []
     @Published var selectedRowID: RowID?
+    @Published var selectedRowIDs: Set<RowID> = []
+    @Published var selectionAnchorRowID: RowID?
     @Published var selectedColumnID: ColumnID?
     @Published var contactsSelectedRowID: RowID?
     @Published var contactsSelectedColumnID: ColumnID?
     @Published var returnStack: [FocalTaskReturnTarget] = []
+    @Published var isDeleteConfirmPresented: Bool = false
+    @Published var deleteImpactPreview: FocalBatchDeleteImpact?
     /// Decoupled right inspector visibility; selecting or double-clicking a grid cell never flips this on.
     @Published var isInspectorPresented: Bool = false
     @Published var isSyncing: Bool = false

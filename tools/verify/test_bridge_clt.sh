@@ -536,7 +536,98 @@ func run() async throws {
     let peopleEcho = try await movedCoord.ingestMarkdown(at: peopleMDURL)
     if case .skippedUnchangedYAML = peopleEcho {} else { expect(false, "people write-back echo not suppressed: \(peopleEcho)") }
 
-    print("Bridge CLT verification PASSED (tables=4, views=2, columns=44, roundtrip=OK, people-yaml=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop).")
+    // P3: Atomic batchApplyMTableEdit + deleteRows (orphan child promotion + retain/trash .md)
+    let batchVault = fm.temporaryDirectory.appendingPathComponent("focal-batch-test-\(UUID().uuidString)")
+    let batchSidecar = fm.temporaryDirectory.appendingPathComponent("focal-batch-sidecar-\(UUID().uuidString)")
+    defer {
+        try? fm.removeItem(at: batchVault)
+        try? fm.removeItem(at: batchSidecar)
+    }
+    try fm.createDirectory(at: batchVault.appendingPathComponent("tasks"), withIntermediateDirectories: true)
+    let mdKeepName = "focal-p3-keep-\(UUID().uuidString.prefix(8)).md"
+    let mdTrashName = "focal-p3-trash-\(UUID().uuidString.prefix(8)).md"
+    let mdKeepURL = batchVault.appendingPathComponent("tasks/\(mdKeepName)")
+    let mdTrashURL = batchVault.appendingPathComponent("tasks/\(mdTrashName)")
+    try """
+    ---
+    task: Y
+    id: bkeep1
+    title: 保留文件任务
+    status: todo
+    priority: p2
+    ---
+    正文保留
+    """.write(to: mdKeepURL, atomically: true, encoding: .utf8)
+    try """
+    ---
+    task: Y
+    id: btrsh1
+    title: 废纸篓任务
+    status: todo
+    priority: p2
+    ---
+    正文将进废纸篓
+    """.write(to: mdTrashURL, atomically: true, encoding: .utf8)
+    let batchPolicy = SidecarLocationPolicy.forHost(
+        appIdentifier: "com.focal.app.batchtest",
+        applicationSupportRootURL: batchSidecar.appendingPathComponent("AppSupport"),
+        cachesRootURL: batchSidecar.appendingPathComponent("Caches")
+    )
+    let batchCoord = try await VaultSyncCoordinator.open(vaultRootURL: batchVault, sidecarPolicy: batchPolicy)
+    _ = try await batchCoord.ingestMarkdownChanges()
+    let lightParentID = try await batchCoord.insertLightweightTodo(title: "轻量父任务")
+    let rowsBefore = LegacyPackageReader.snapshotRows(await batchCoord.store.snapshot)
+    guard let keepRow = rowsBefore.first(where: { ($0.rawCells[FocalMTableColumns.uid] ?? nil) == "bkeep1" }),
+          let trashRow = rowsBefore.first(where: { ($0.rawCells[FocalMTableColumns.uid] ?? nil) == "btrsh1" }) else {
+        fatalError("batch test rows missing after ingest")
+    }
+    let childRowID = try await batchCoord.insertLightweightTodo(
+        title: "将提升的子任务",
+        extraCells: [FocalMTableColumns.parentID: lightParentID.rawValue]
+    )
+    let revBeforeBatch = await batchCoord.store.snapshot.token.revision
+    let batchReport = try await batchCoord.batchApplyMTableEdit(
+        rowIDs: [keepRow.id, trashRow.id, lightParentID],
+        updates: [FocalMTableColumns.status: "doing", FocalMTableColumns.priority: "p0"],
+        writeBackImmediately: true
+    )
+    expect(batchReport.updatedRowCount == 3 && batchReport.errors.isEmpty, "batch edit must update 3 rows cleanly")
+    expect(batchReport.revision > revBeforeBatch, "batchApplyMTableEdit must advance WAL revision")
+    let afterBatchRows = LegacyPackageReader.snapshotRows(await batchCoord.store.snapshot)
+    for rid in [keepRow.id, trashRow.id, lightParentID] {
+        let row = afterBatchRows.first(where: { $0.id == rid })
+        expect((row?.rawCells[FocalMTableColumns.status] ?? nil) == "doing", "batch edit must update status for \(rid.rawValue)")
+        expect((row?.rawCells[FocalMTableColumns.priority] ?? nil) == "p0", "batch edit must update priority for \(rid.rawValue)")
+    }
+    let keepContent = try String(contentsOf: mdKeepURL, encoding: .utf8)
+    expect(keepContent.contains("status: doing") && keepContent.contains("priority: p0") && keepContent.contains("正文保留"), "batch writeback must patch YAML frontmatter and preserve body")
+
+    let delRetain = try await batchCoord.deleteRows(
+        rowIDs: [keepRow.id, lightParentID],
+        promoteChildrenToRoot: true,
+        trashLinkedMarkdown: false
+    )
+    expect(delRetain.deletedRowIDs.count == 2, "deleteRows(retain) must delete 2 rows")
+    expect(delRetain.promotedChildRowIDs == [childRowID], "deleteRows must promote unselected child to root")
+    expect(delRetain.retainedMarkdownPaths == ["tasks/\(mdKeepName)"], "retain mode must keep .md path")
+    expect(fm.fileExists(atPath: mdKeepURL.path), "retain mode must preserve .md file on disk")
+    let deletedWM = try await batchCoord.watermarks.record(forRowID: keepRow.id.rawValue)
+    expect(deletedWM == nil, "deleteRows must clean watermark")
+    let afterRetainRows = LegacyPackageReader.snapshotRows(await batchCoord.store.snapshot)
+    let promotedRow = afterRetainRows.first(where: { $0.id == childRowID })
+    expect(((promotedRow?.rawCells[FocalMTableColumns.parentID] ?? nil) ?? "").isEmpty, "promoted child parent_id must be empty")
+
+    let delTrash = try await batchCoord.deleteRows(
+        rowIDs: [trashRow.id],
+        promoteChildrenToRoot: true,
+        trashLinkedMarkdown: true
+    )
+    expect(delTrash.trashedMarkdownPaths == ["tasks/\(mdTrashName)"] && delTrash.errors.isEmpty, "trash mode must trash linked .md")
+    expect(!fm.fileExists(atPath: mdTrashURL.path), "trashed .md must no longer exist in vault")
+    let trashedCopy = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/\(mdTrashName)")
+    if fm.fileExists(atPath: trashedCopy.path) { try? fm.removeItem(at: trashedCopy) }
+
+    print("Bridge CLT verification PASSED (tables=4, views=2, columns=44, roundtrip=OK, people-yaml=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop, batch_ops=OK).")
 }
 
 final class TestOutcome: @unchecked Sendable {

@@ -24,6 +24,7 @@ struct FocalMacMTableWorkspacePane: View {
                 Divider()
             }
             if controller.activeTab == .tasks {
+                FocalMacBatchActionBar(controller: controller)
                 FocalMacTableHostView(
                     controller: controller,
                     snapshotOverride: projected.snapshot,
@@ -53,6 +54,9 @@ struct FocalMacMTableWorkspacePane: View {
             if baselineController.workbenchState.isComparing {
                 baselineController.refreshActiveDiffIfComparing()
             }
+        }
+        .sheet(isPresented: $controller.isDeleteConfirmPresented) {
+            FocalMacBatchDeleteConfirmSheet(controller: controller)
         }
         .sheet(isPresented: $baselineController.isCreateSheetPresented) {
             FocalMacCreateBaselineSheet(baselineController: baselineController) {
