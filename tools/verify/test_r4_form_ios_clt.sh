@@ -148,14 +148,27 @@ func runAll() async throws {
         vaultRootURL: root
     )
     expect(okFileAction == .openFile(sampleArtifact.standardizedFileURL), "existing artifact must resolve to .openFile")
+    let okRevealAction = FocalRecordFormEntityActionHelper.resolve(
+        .revealFilePath(MTableFilePathValue(path: "tasks/spec.md", kind: .file)),
+        recordID: "TSK-1",
+        vaultRootURL: root
+    )
+    expect(okRevealAction == .revealFile(sampleArtifact.standardizedFileURL), "existing artifact must resolve to .revealFile")
     let escapedAction = FocalRecordFormEntityActionHelper.resolve(
         .openFilePath(MTableFilePathValue(path: "../outside.md", kind: .file)),
         recordID: "TSK-1",
         vaultRootURL: root
     )
     if case .unavailable = escapedAction {} else { expect(false, "path escape must be rejected") }
+    let escapedRevealAction = FocalRecordFormEntityActionHelper.resolve(
+        .revealFilePath(MTableFilePathValue(path: "../outside.md", kind: .file)),
+        recordID: "TSK-1",
+        vaultRootURL: root
+    )
+    if case .unavailable = escapedRevealAction {} else { expect(false, "reveal path escape must be rejected") }
     let artifactChips = MTableFormEntityActionRouter.chips(for: artifactCol, valueText: "tasks/spec.md")
     expect(!artifactChips.isEmpty, "artifactPath chips must not be empty")
+    expect(artifactChips.contains(where: { if case .revealFilePath = $0.action { return true }; return false }), "artifactPath chips must include revealFilePath action")
 
     // 4. X6: non-atomic out-of-order iCloud arrival + dual-device offline concurrent edit
     let coord = try await openTestCoordinator(vaultRoot: root, sidecarRoot: sidecarRoot, appID: "com.focal.app.r4x6")

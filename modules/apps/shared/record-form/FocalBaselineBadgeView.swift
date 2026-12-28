@@ -53,8 +53,6 @@ struct FocalBaselineBadgeView: View {
                     pill(icon: "minus.circle.fill", text: "较基线已移除", tint: .secondary)
                 case .modified:
                     modifiedPills
-                default:
-                    EmptyView()
                 }
             }
         }
