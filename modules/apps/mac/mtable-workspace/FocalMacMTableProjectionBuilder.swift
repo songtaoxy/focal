@@ -13,6 +13,10 @@ enum FocalMacMTableProjectionBuilder {
         let summary: FocalWeightedProgressSummary
         let childIDsByParent: [RowID: [RowID]]
         let usesTextFallbackForUID: Bool
+        var groupHeadersByRowIndex: [Int: GridGroupHeaderInfo] = [:]
+        var groupCounts: [(label: String, count: Int)] = []
+        var matchedRowCount: Int = 0
+        var sortSummary: String = "未排序"
     }
 
     private static let crockfordChars = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZabcdefghjkmnpqrstvwxyz".unicodeScalars)
