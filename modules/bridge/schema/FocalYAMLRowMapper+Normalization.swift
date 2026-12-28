@@ -31,7 +31,11 @@ extension FocalYAMLRowMapper {
         }
     }
 
-    static func normalizeToYAML(_ raw: String?, for columnID: ColumnID) -> String? {
+    static func normalizeToYAML(
+        _ raw: String?,
+        for columnID: ColumnID,
+        contactRows: [(id: RowID, rawCells: [ColumnID: String?])]? = nil
+    ) -> String? {
         guard let trimmed = nonEmpty(raw) else { return nil }
         switch columnID {
         case FocalMTableColumns.isPrivate:
@@ -42,6 +46,12 @@ extension FocalYAMLRowMapper {
         case FocalMTableColumns.estMin, FocalMTableColumns.actMin, FocalMTableColumns.remMin:
             guard let num = Int(trimmed) else { return trimmed }
             return String(max(0, num))
+        case let id where FocalMTableColumns.peopleSingleColumns.contains(id):
+            if let contactRows, !contactRows.isEmpty,
+               let matched = FocalContactReferenceCodec.matchContactRow(for: trimmed, in: contactRows) {
+                return nonEmpty(FocalContactReferenceCodec.contactDisplayName(for: matched))
+            }
+            return nonEmpty(FocalContactReferenceCodec.displayName(from: trimmed))
         case let id where listColumns.contains(id):
             let tokens = parseListTokens(trimmed)
             return tokens.isEmpty ? nil : "[\(tokens.joined(separator: ", "))]"
