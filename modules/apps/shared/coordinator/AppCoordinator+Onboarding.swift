@@ -10,10 +10,11 @@ extension AppCoordinator {
         errorBannerMessage = nil
         do {
             let result = try await session.initializeWorkspace()
-            viewPresets = result.viewSpecs
+            let normalizedSpecs = ensureAllTasksPreset(in: result.viewSpecs)
+            viewPresets = normalizedSpecs
             viewLoadIssues = result.viewIssues
             hasLegacyInboxFile = result.initialization.hasLegacyInboxFile
-            selectedViewSpec = resolvePreferredView(from: result.viewSpecs)
+            selectedViewSpec = resolvePreferredView(from: normalizedSpecs)
             await refreshActiveView()
             await refreshUndoState()
         } catch {
@@ -46,9 +47,10 @@ extension AppCoordinator {
         errorBannerMessage = nil
         do {
             let result = try await session.reloadViewsAndIndex()
-            viewPresets = result.viewSpecs
+            let normalizedSpecs = ensureAllTasksPreset(in: result.viewSpecs)
+            viewPresets = normalizedSpecs
             viewLoadIssues = result.viewIssues
-            selectedViewSpec = resolvePreferredView(from: result.viewSpecs)
+            selectedViewSpec = resolvePreferredView(from: normalizedSpecs)
             await refreshActiveView()
             await refreshUndoState()
         } catch {

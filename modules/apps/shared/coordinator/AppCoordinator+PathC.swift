@@ -2,10 +2,20 @@ import FocalCore
 import Foundation
 
 public extension AppCoordinator {
-    /// Selects a hierarchical project folder filter (`nil` clears the filter).
+    /// Selects a mutually exclusive project folder (`nil` switches to the `all-tasks` view).
     func selectProject(path: String?) {
         let normalized = path.map { ProjectHierarchyBuilder.normalizeFolderPath($0) }
-        selectedProjectPath = (normalized?.isEmpty == true) ? nil : normalized
+        let cleanPath = (normalized?.isEmpty == true) ? nil : normalized
+        isAnalyticsSelected = false
+        isClipVaultSelected = false
+        if let cleanPath {
+            selectedViewSpec = nil
+            selectedProjectPath = cleanPath
+        } else {
+            selectedProjectPath = nil
+            selectedViewSpec = viewPresets.first(where: { $0.id == ViewSpec.defaultAllTasks.id }) ?? .defaultAllTasks
+        }
+        Task { await refreshActiveView() }
     }
 
     /// Display title for the currently selected project directory, if any.
@@ -93,7 +103,11 @@ public extension AppCoordinator {
                 icon: icon
             )
             await refreshAfterMutation()
+            isAnalyticsSelected = false
+            isClipVaultSelected = false
+            selectedViewSpec = nil
             selectedProjectPath = node.projectPath
+            await refreshActiveView()
             return node
         } catch {
             presentError(error)

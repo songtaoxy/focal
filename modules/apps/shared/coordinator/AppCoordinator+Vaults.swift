@@ -62,9 +62,10 @@ public extension AppCoordinator {
             activeSession = opened.session
             activeVault = reconciled
             activeSpace = reconciled.toSpaceDescriptor()
-            viewPresets = opened.openResult.viewSpecs
+            let normalizedSpecs = ensureAllTasksPreset(in: opened.openResult.viewSpecs)
+            viewPresets = normalizedSpecs
             viewLoadIssues = opened.openResult.viewIssues
-            selectedViewSpec = resolvePreferredView(from: opened.openResult.viewSpecs)
+            selectedViewSpec = resolvePreferredView(from: normalizedSpecs)
             vaultDiagnostics = (await opened.session.lastScanResult())?.diagnostics ?? []
             await refreshActiveView()
             await refreshUndoState()

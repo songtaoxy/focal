@@ -38,9 +38,8 @@ struct MacEmptyTasksCard: View {
 
     private func selectedProjectEmptyContent(projectPath: String) -> some View {
         let projectTitle = coordinator.selectedProjectTitle ?? projectPath
-        let viewTitle = coordinator.selectedViewSpec?.title ?? "当前视图"
         return VStack(alignment: .leading, spacing: 12) {
-            Label("项目“\(projectTitle)”在“\(viewTitle)”下暂无任务", systemImage: "folder")
+            Label("项目“\(projectTitle)”暂无任务", systemImage: "folder")
                 .font(FocalTypography.sectionHeader)
                 .foregroundStyle(FocalColorPalette.primaryText.color)
             Text("当前目录：`\(projectPath)`。系统仅识别标准目录（inbox/、areas/、archive/）内的 `<slug>--<id>.md` 任务文件，普通 `.md` 笔记不会作为项目展示。")
@@ -53,7 +52,7 @@ struct MacEmptyTasksCard: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Button { coordinator.selectProject(path: nil) } label: {
-                    Label("查看全部项目", systemImage: "tray.2")
+                    Label("切到全部任务", systemImage: "tray.full")
                 }
                 .buttonStyle(.bordered)
                 if let altSpec = alternateViewPresets.first {

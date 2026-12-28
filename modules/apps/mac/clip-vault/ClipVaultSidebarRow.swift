@@ -16,7 +16,7 @@ struct ClipVaultSidebarRow: View {
             HStack(spacing: 8) {
                 Image(systemName: "doc.text.magnifyingglass")
                     .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
-                Text("iCloud 摘录")
+                Text("摘录")
                     .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
                     .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
                 Spacer()

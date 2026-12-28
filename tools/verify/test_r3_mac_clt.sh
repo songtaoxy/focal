@@ -350,6 +350,9 @@ func runAll() async throws {
     // 10. FocalToolbarConfiguration categories, 2A default, self-healing migration & presets
     runToolbarConfigurationAssertions()
 
+    // 10b. Exclusive sidebar filter matcher invariants (all-tasks, global badges, project-only inbox)
+    runSidebarNavigationAssertions()
+
     // P3: Multi-select row selection helpers, batch status/field updates, impact preview, and safe delete
     let selA = try await coord.insertLightweightTodo(title: "批量任务 A")
     let selB = try await coord.insertLightweightTodo(title: "批量任务 B", extraCells: [FocalMTableColumns.parentID: selA.rawValue])
@@ -750,6 +753,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalEntityPopoverBridge.swift" \
   "${WORK_DIR}/SessionTestShims.swift" \
   "${REPO_ROOT}/tools/verify/test_r3_mac_toolbar_assertions.swift" \
+  "${REPO_ROOT}/tools/verify/test_r3_sidebar_nav_assertions.swift" \
   "${WORK_DIR}/main.swift" \
   -o "${WORK_DIR}/r3_mac_test"
 

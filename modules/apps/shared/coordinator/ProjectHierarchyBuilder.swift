@@ -29,6 +29,27 @@ public struct ProjectHierarchyNode: Identifiable, Sendable, Equatable, Hashable 
     }
 }
 
+public extension ProjectHierarchyBuilder {
+    /// Recursively removes any project node whose normalized path matches `directoryPath` (case-insensitive).
+    static func excluding(directoryPath: String, from nodes: [ProjectHierarchyNode]) -> [ProjectHierarchyNode] {
+        let excluded = normalizeFolderPath(directoryPath).lowercased()
+        guard !excluded.isEmpty else { return nodes }
+        return nodes.compactMap { node in
+            if normalizeFolderPath(node.projectPath).lowercased() == excluded {
+                return nil
+            }
+            return ProjectHierarchyNode(
+                projectPath: node.projectPath,
+                slug: node.slug,
+                title: node.title,
+                orderKey: node.orderKey,
+                taskCount: node.taskCount,
+                children: node.children.map { excluding(directoryPath: excluded, from: $0) }
+            )
+        }
+    }
+}
+
 /// Builds an arbitrary-depth project tree from Path C `ProjectNode` records and task paths.
 public enum ProjectHierarchyBuilder {
     /// Returns true when `raw` points to a Markdown file path instead of a project directory.

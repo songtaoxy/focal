@@ -230,6 +230,16 @@ public struct ViewSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
         (b >= 0x30 && b <= 0x39) || (b >= 0x61 && b <= 0x7A)
     }
 
+    public static let defaultAllTasks = ViewSpec(
+        id: "all-tasks",
+        title: "All Tasks",
+        filter: ViewFilterSpec(includePrivate: true),
+        groupBy: .project,
+        sortBy: .due,
+        columns: ["status", "title", "priority", "owner", "progress", "risk", "due", "est", "act", "project"],
+        showLeafRollup: true
+    )
+
     public static let defaultTodayFocus = ViewSpec(
         id: "today-focus",
         title: "Today Focus",
@@ -271,6 +281,7 @@ public struct ViewSpec: Sendable, Equatable, Hashable, Codable, Identifiable {
     )
 
     public static let builtInDefaults: [ViewSpec] = [
+        defaultAllTasks,
         defaultBlockedRadar,
         defaultInboxTriage,
         defaultTodayFocus,
