@@ -99,4 +99,11 @@ struct FocalViewsPresetTests {
         #expect(customUnknown.displayTitle == "冲刺看板")
         #expect(!customUnknown.iconName.isEmpty)
     }
+
+    @Test("Today Focus built-in default has no implicit grouping")
+    func todayFocusDefaultHasNoImplicitGrouping() throws {
+        #expect(ViewSpec.defaultTodayFocus.groupBy == .none)
+        let compiled = try ViewQueryCompiler.compile(.defaultTodayFocus)
+        #expect(compiled.groupBy == .none)
+    }
 }

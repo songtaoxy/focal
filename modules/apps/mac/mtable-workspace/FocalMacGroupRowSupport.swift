@@ -97,24 +97,15 @@ extension FocalMacTableHostView.Coordinator {
         FocalMacGroupRowSupport.isSyntheticDataRow(dataRow, groupHeaders: groupHeadersByRowIndex)
     }
 
-    func clearSelectionForSyntheticRow() {
-        selection = nil
-        controller.clearSelection()
-        pushSnapshotAndRender()
-    }
-
     func handleSyntheticRowClick(_ info: GridGroupHeaderInfo) {
-        if !info.isAddRecordFooter {
-            controller.mutateActiveWorkbenchState { state in
-                if state.collapsedGroupKeys.contains(info.groupKey) {
-                    state.collapsedGroupKeys.remove(info.groupKey)
-                } else {
-                    state.collapsedGroupKeys.insert(info.groupKey)
-                }
+        guard !info.isAddRecordFooter else { return }
+        controller.mutateActiveWorkbenchState { state in
+            if state.collapsedGroupKeys.contains(info.groupKey) {
+                state.collapsedGroupKeys.remove(info.groupKey)
+            } else {
+                state.collapsedGroupKeys.insert(info.groupKey)
             }
-            return
         }
-        clearSelectionForSyntheticRow()
     }
 }
 #endif
