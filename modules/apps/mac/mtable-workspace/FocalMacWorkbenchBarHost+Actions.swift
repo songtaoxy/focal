@@ -81,7 +81,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             stats: stats,
             totalRows: proj.totalDataRows,
             matchedRows: proj.matchedDataRows,
-            palette: currentPalette
+            palette: currentPalette,
+            onDrilldownAction: { [weak self] action in
+                self?.handleStatsDrilldownAction(action, tableID: tid)
+            }
         )
         presentSheet(vc, title: "表格统计", on: window)
     }

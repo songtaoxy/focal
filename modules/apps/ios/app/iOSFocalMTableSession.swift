@@ -10,7 +10,7 @@ import MTableKernel
 struct iOSFocalTaskRow: Identifiable, Equatable {
     let id: RowID, uid: String, title: String, status: TaskStatus, priority: Priority?
     let progress: Int, weight: Double, estimatedMinutes: Int, actualMinutes: Int
-    let due: String?, scheduled: String?, projectKey: String, sourcePath: String?
+    let due: String?, scheduled: String?, doneAt: String?, projectKey: String, sourcePath: String?
     let isPrivate: Bool, isICloudDownloading: Bool, hasChildren: Bool
 }
 
@@ -124,10 +124,14 @@ final class iOSFocalMTableSession: ObservableObject {
         }
     }
 
-    func visibleGroups(includePrivate: Bool) -> [iOSFocalTaskGroup] {
-        guard !includePrivate else { return groups }
+    func visibleGroups(includePrivate: Bool, analyticsFilter: AnalyticsDrilldownFilter? = nil, fallbackReferenceDate: String? = nil) -> [iOSFocalTaskGroup] {
+        guard !includePrivate || analyticsFilter != nil else { return groups }
         return groups.compactMap { g in
-            let list = g.items.filter { !$0.isPrivate }; guard !list.isEmpty else { return nil }
+            let list = g.items.filter { row in
+                (includePrivate || !row.isPrivate)
+                    && (analyticsFilter?.matches(status: row.status, priority: row.priority, due: row.due, done: row.doneAt, estimatedMinutes: row.estimatedMinutes, actualMinutes: row.actualMinutes, isLeaf: !row.hasChildren, fallbackReferenceDate: fallbackReferenceDate) ?? true)
+            }
+            guard !list.isEmpty else { return nil }
             let s = Self.computeMetrics(for: list)
             return iOSFocalTaskGroup(id: g.id, title: g.title, items: list, weightedProgressPercent: s.weightedProgressPercent, doneCount: s.doneCount, totalCount: s.totalCount)
         }
@@ -238,7 +242,7 @@ final class iOSFocalMTableSession: ObservableObject {
                 progress: Int((progressValue(r.id) ?? 0).rounded()), weight: positiveWeight(c[FocalMTableColumns.weight] ?? nil),
                 estimatedMinutes: max(0, Int(nonEmpty(c[FocalMTableColumns.estMin] ?? nil) ?? "0") ?? 0),
                 actualMinutes: max(0, Int(nonEmpty(c[FocalMTableColumns.actMin] ?? nil) ?? "0") ?? 0),
-                due: nonEmpty(c[FocalMTableColumns.due] ?? nil), scheduled: nonEmpty(c[FocalMTableColumns.sched] ?? nil),
+                due: nonEmpty(c[FocalMTableColumns.due] ?? nil), scheduled: nonEmpty(c[FocalMTableColumns.sched] ?? nil), doneAt: nonEmpty(c[FocalMTableColumns.doneAt] ?? nil),
                 projectKey: nonEmpty(c[FocalMTableColumns.projectRef] ?? nil) ?? ungroupedKey,
                 sourcePath: nonEmpty(c[FocalMTableColumns.sourceMD] ?? nil),
                 isPrivate: ["true", "1", "yes", "y"].contains((nonEmpty(c[FocalMTableColumns.isPrivate] ?? nil) ?? "").lowercased()),
@@ -254,7 +258,7 @@ final class iOSFocalMTableSession: ObservableObject {
         return (items, groups, computeMetrics(for: items))
     }
 
-    private static func computeMetrics(for items: [iOSFocalTaskRow]) -> iOSFocalProgressSummary {
+    static func computeMetrics(for items: [iOSFocalTaskRow]) -> iOSFocalProgressSummary {
         let active = items.filter { $0.status != .canceled }
         let wSum = active.reduce(0.0) { $0 + $1.weight }
         let wProg = wSum > 0 ? active.reduce(0.0) { $0 + Double($1.progress) * $1.weight } / wSum : 0

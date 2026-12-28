@@ -38,6 +38,10 @@ struct iOSFocusListView: View {
                         }
                     }
 
+                    if let filter = coordinator.activeAnalyticsFilter {
+                        analyticsDrilldownBanner(filter: filter)
+                    }
+
                     if let error = coordinator.errorBannerMessage {
                         SurfaceCard(tier: .tier2, padding: 10) {
                             HStack {
@@ -182,6 +186,9 @@ struct iOSFocusListView: View {
                 syncSelectedChipFromCoordinator()
             }
             .onChange(of: coordinator.isAnalyticsSelected) { _, _ in
+                syncSelectedChipFromCoordinator()
+            }
+            .onChange(of: coordinator.activeAnalyticsFilter) { _, _ in
                 syncSelectedChipFromCoordinator()
             }
             .onChange(of: coordinator.pendingCaptureDraft) { _, draft in

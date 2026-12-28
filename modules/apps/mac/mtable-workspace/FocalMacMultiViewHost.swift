@@ -106,6 +106,19 @@ struct FocalMacMultiViewHost: NSViewRepresentable {
                 if let endCol, endCol != startCol { extra[endCol] = formatted }
                 self?.insertQuickRecord(defaultTitle: "新日程", extraCells: extra)
             }
+            canvas.onSelectChartBucket = { [weak self] colID, value, isEmpty in
+                guard let self else { return }
+                let tid = self.tableID
+                let colName = self.controller.currentTableSchema(for: tid).column(id: colID)?.name ?? "当前列"
+                let rule = isEmpty
+                    ? TableFilterRule(columnID: colID, op: .isEmpty, value: "")
+                    : TableFilterRule(columnID: colID, op: .equals, value: value)
+                let matchedSuffix = FocalMacWorkbenchBarHost.Coordinator.applyColumnFilterRule(
+                    rule, tableID: tid, controller: self.controller, clearMatchingGroupBy: true
+                )
+                let detail = isEmpty ? "为空" : "等于「\(value)」"
+                self.controller.lastSyncNote = "已按「\(colName)」\(detail)筛选\(matchedSuffix)"
+            }
             canvas.onStatusMessage = { [weak self] msg in
                 self?.controller.lastSyncNote = msg
             }
