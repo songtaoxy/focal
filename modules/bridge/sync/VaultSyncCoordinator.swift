@@ -9,7 +9,7 @@ public actor VaultSyncCoordinator {
     public let watermarks: VaultSyncWatermarkStore
     public let idIndex: FocalIDPrefixIndex
 
-    private static let columnToYAMLKey: [ColumnID: String] = [
+    static let columnToYAMLKey: [ColumnID: String] = [
         FocalMTableColumns.uid: "id",
         FocalMTableColumns.title: "title",
         FocalMTableColumns.parentID: "parent_id",
