@@ -56,14 +56,28 @@ struct FocalMacRecordInspectorView: View {
                     contacts: controller.contactPickerItems,
                     onCreateContact: { name in await controller.createContactPickerItem(name: name) },
                     onJumpToContact: { contactRowID, token, colID in
-                        controller.selectedRowID = self.rowID
-                        if let contactRowID {
-                            controller.jumpToContact(rowID: contactRowID, from: colID)
-                        } else {
-                            controller.jumpToContact(matching: token, from: colID)
+                        if controller.activeTableID == FocalMTableIdentifiers.primaryTableID {
+                            controller.selectedRowID = self.rowID
                         }
+                        let matchedRowID = contactRowID ?? FocalContactReferenceCodec.matchContactRow(
+                            for: token,
+                            in: controller.contactsList
+                        )?.id
+                        controller.jumpToSheet(
+                            tableID: FocalMTableIdentifiers.contactsTableID,
+                            rowID: matchedRowID,
+                            fromColumnID: colID
+                        )
                     },
-                    onManageContacts: { controller.switchTab(.contacts) }
+                    onManageContacts: {
+                        if controller.activeTableID == FocalMTableIdentifiers.primaryTableID {
+                            controller.selectedRowID = self.rowID
+                        }
+                        controller.jumpToSheet(
+                            tableID: FocalMTableIdentifiers.contactsTableID,
+                            rowID: nil
+                        )
+                    }
                 )
             }
         }
