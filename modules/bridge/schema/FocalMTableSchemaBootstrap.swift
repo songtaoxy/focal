@@ -84,10 +84,13 @@ public enum FocalMTableSchemaBootstrap {
             SelectOption(id: "manual", label: "manual", color: .slate)
         ]),
         ColumnDefinition(id: FocalMTableColumns.weight, name: "权重", typeID: .decimal),
-        ColumnDefinition(id: FocalMTableColumns.owner, name: "负责人", typeID: .text),
+        ColumnDefinition(id: FocalMTableColumns.owner, name: "负责人", typeID: .reference)
+            .withReferenceConfig(tableID: FocalMTableIdentifiers.contactsTableID, titleColumnID: FocalMTableColumns.contactName),
         ColumnDefinition(id: FocalMTableColumns.members, name: "参与人员", typeID: .multiSelect),
-        ColumnDefinition(id: FocalMTableColumns.reporter, name: "报告人", typeID: .text),
-        ColumnDefinition(id: FocalMTableColumns.reviewer, name: "评审人", typeID: .text),
+        ColumnDefinition(id: FocalMTableColumns.reporter, name: "报告人", typeID: .reference)
+            .withReferenceConfig(tableID: FocalMTableIdentifiers.contactsTableID, titleColumnID: FocalMTableColumns.contactName),
+        ColumnDefinition(id: FocalMTableColumns.reviewer, name: "评审人", typeID: .reference)
+            .withReferenceConfig(tableID: FocalMTableIdentifiers.contactsTableID, titleColumnID: FocalMTableColumns.contactName),
         ColumnDefinition(id: FocalMTableColumns.watchers, name: "关注人", typeID: .multiSelect),
         ColumnDefinition(id: FocalMTableColumns.start, name: "计划开始", typeID: .date),
         ColumnDefinition(id: FocalMTableColumns.due, name: "截止", typeID: .date),
@@ -199,6 +202,12 @@ public enum FocalMTableSchemaBootstrap {
                 title: "统计分析", tableID: FocalMTableIdentifiers.analyticsTableID, datasetID: FocalMTableIdentifiers.analyticsDatasetID,
                 schema: analyticsSchema, rows: [],
                 views: [TableViewConfig(id: ViewID("view_analytics_grid"), datasetID: FocalMTableIdentifiers.analyticsDatasetID, name: "统计结果", kind: .grid, visibleColumnIDs: analyticsSchema.columns.map(\.id))],
+                to: pkgURL, policy: storagePolicy
+            )
+            _ = try PackageMultiTableStore.addTable(
+                title: "通讯录", tableID: FocalMTableIdentifiers.contactsTableID, datasetID: FocalMTableIdentifiers.contactsDatasetID,
+                schema: contactsSchema, rows: [],
+                views: contactsDefaultViews,
                 to: pkgURL, policy: storagePolicy
             )
         }

@@ -1,7 +1,7 @@
 import Foundation
 import MTableKernel
 
-/// Stable column identifiers for Focal's primary `tasks`, `tbl_projects`, and `tbl_analytics` tables.
+/// Stable column identifiers for Focal's primary `tasks`, `tbl_projects`, `tbl_analytics`, and `tbl_contacts` tables.
 public enum FocalMTableColumns {
     public static let uid = ColumnID("col_uid")
     public static let code = ColumnID("col_code")
@@ -60,6 +60,19 @@ public enum FocalMTableColumns {
     public static let statValue = ColumnID("col_stat_value")
     public static let statPayload = ColumnID("col_stat_payload")
     public static let statUpdated = ColumnID("col_stat_updated")
+
+    public static let contactUID = ColumnID("col_contact_uid")
+    public static let contactName = ColumnID("col_contact_name")
+    public static let contactHandle = ColumnID("col_contact_handle")
+    public static let contactRole = ColumnID("col_contact_role")
+    public static let contactDept = ColumnID("col_contact_dept")
+    public static let contactPhone = ColumnID("col_contact_phone")
+    public static let contactEmail = ColumnID("col_contact_email")
+    public static let contactStatus = ColumnID("col_contact_status")
+    public static let contactRemark = ColumnID("col_contact_remark")
+
+    public static let peopleSingleColumns: Set<ColumnID> = [owner, reporter, reviewer]
+    public static let peopleMultiColumns: Set<ColumnID> = [members, watchers]
 
     public static let lightListOrder: [ColumnID] = [
         status, title, sched, due, priority, sourceMD

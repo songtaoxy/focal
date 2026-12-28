@@ -63,7 +63,7 @@ func run() async throws {
     expect(!first.bookmarkDatabaseURL.path.hasPrefix(first.packageURL.path), "bookmarks must stay outside .mtable")
 
     let tableIDs = Set(first.catalog.tables.map(\.id))
-    expect(tableIDs == Set(["primary", "tbl_projects", "tbl_analytics"]), "unexpected tables: \(tableIDs)")
+    expect(tableIDs == Set(["primary", "tbl_projects", "tbl_analytics", "tbl_contacts"]), "unexpected tables: \(tableIDs)")
 
     let primaryLoaded = try LegacyPackageReader.load(at: first.packageURL)
     let viewNames = Set(primaryLoaded.views.map(\.name))
@@ -73,7 +73,7 @@ func run() async throws {
     // 2. Idempotent re-open
     let second = try FocalMTableSchemaBootstrap.bootstrap(vaultRootURL: tempVault, sidecarPolicy: sidecarPolicy)
     expect(second.didCreate == false, "second bootstrap must be idempotent")
-    expect(second.catalog.tables.count == 3, "reopen must preserve 3 tables")
+    expect(second.catalog.tables.count == 4, "reopen must preserve 4 tables")
 
     // 3. ID validation (MTable uniqueID + legacy 6-char Crockford)
     let uniqueID = "TSK20261226120000123-MAC1-001"
@@ -484,4 +484,4 @@ swiftc \
   -lsqlite3
 
 "${WORK_DIR}/bridge_test" "$REPO_ROOT"
-bash "${REPO_ROOT}/tools/verify/test_bridge_schema_migration_clt.sh"
+bash "${REPO_ROOT}/tools/verify/test_bridge_schema_migration_clt.sh" && bash "${REPO_ROOT}/tools/verify/test_bridge_contacts_clt.sh"
