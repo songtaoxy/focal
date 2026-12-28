@@ -483,7 +483,45 @@ func runAll() async throws {
     expect(deletedCustom && msSession.tableStore(for: newSheet.id) == nil, "deleteSheet must remove custom sheet and evict store cache")
     expect(msSession.activeTableID != newSheet.id, "deleting active sheet must fall back to a valid sheet")
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK)")
+    // 13. P3 graph index sidecar & generic cross-table reference binding
+    let graphService = FocalMacGraphIndexService(locationPolicy: sidecarPolicy)
+    let pkgURL = FocalMTableSchemaBootstrap.packageURL(in: root)
+    let graphDBURL = FocalMacGraphIndexService.cacheDatabaseURL(for: pkgURL, locationPolicy: sidecarPolicy)
+    expect(!graphDBURL.path.hasPrefix(pkgURL.path), "graph index sidecar must live outside .mtable")
+    expect(graphDBURL.path.hasPrefix(sidecarRoot.appendingPathComponent("Caches").standardizedFileURL.path), "graph index sidecar must live in Caches root")
+    let refColID = ColumnID("col_customer")
+    let linkSchema = TableSchema(columns: [
+        ColumnDefinition(id: FocalSheetCatalogDefaults.primaryTitleColumnID, name: "标题", typeID: .text, isPrimary: true),
+        ColumnDefinition(id: refColID, name: "关联客户", typeID: .reference)
+    ])
+    guard let custSheet = await msSession.createSheet(title: "客户库"),
+          let dealSheet = await msSession.createSheet(title: "商机表", schema: linkSchema) else {
+        fatalError("createSheet for P3 graph test failed")
+    }
+    guard let custRowID = await msSession.insertTableRow(tableID: custSheet.id, rawCells: [FocalSheetCatalogDefaults.primaryTitleColumnID: "星河科技"]) else {
+        fatalError("insertTableRow custRowID failed")
+    }
+    let configured = await msSession.configureReferenceColumn(tableID: dealSheet.id, columnID: refColID, targetTableID: custSheet.id, titleColumnID: FocalSheetCatalogDefaults.primaryTitleColumnID)
+    expect(configured, "configureReferenceColumn must persist reference target")
+    let targetRef = ReferenceTarget(providerID: "mtable.package", workspaceID: pkgURL.lastPathComponent, objectType: "table:\(custSheet.id)", objectID: custRowID.rawValue, fallbackTitle: "星河科技")
+    let encodedRef = String(data: try JSONEncoder().encode(targetRef), encoding: .utf8)
+    guard let dealRowID = await msSession.insertTableRow(tableID: dealSheet.id, rawCells: [FocalSheetCatalogDefaults.primaryTitleColumnID: "年度续费", refColID: encodedRef]) else {
+        fatalError("insertTableRow dealRowID failed")
+    }
+    expect(graphService.openAndSync(packageURL: pkgURL) != nil, "graph index openAndSync must succeed")
+    expect(graphService.resolveTitle(tableID: custSheet.id, rowID: custRowID) == "星河科技", "graph index must resolve target row title")
+    expect(graphService.resolveTitle(for: targetRef) == "星河科技", "graph index must resolve ReferenceTarget title")
+    expect(graphService.incomingReferenceCount(toTableID: custSheet.id, rowID: custRowID) == 1, "referenced customer must have incomingReferenceCount == 1")
+    expect(graphService.isRowReferenced(tableID: custSheet.id, rowID: custRowID), "isRowReferenced must be true before clear")
+    expect(graphService.backlinks(toTableID: custSheet.id, rowID: custRowID).first?.sourceRowID == dealRowID, "backlinks must record deal sourceRowID")
+    let targets = try graphService.availableReferenceTargets(in: custSheet.id, titleColumnID: FocalSheetCatalogDefaults.primaryTitleColumnID)
+    expect(targets.contains(where: { $0.objectID == custRowID.rawValue && $0.fallbackTitle == "星河科技" }), "availableReferenceTargets must include indexed target row")
+    _ = await msSession.setTableCellValue(tableID: dealSheet.id, rowID: dealRowID, columnID: refColID, value: nil)
+    expect(graphService.syncSingleTable(tableID: dealSheet.id, packageURL: pkgURL), "syncSingleTable must re-index updated deal table")
+    expect(graphService.incomingReferenceCount(toTableID: custSheet.id, rowID: custRowID) == 0 && !graphService.isRowReferenced(tableID: custSheet.id, rowID: custRowID), "clearing reference must drop incomingReferenceCount to 0")
+    graphService.reset()
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK)")
 }
 
 await MainActor.run {
@@ -537,6 +575,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sheets.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+SheetOps.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Contacts.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGraphIndexService.swift" \
   "${REPO_ROOT}/modules/apps/shared/record-form/FocalRecordFormPeoplePickerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \

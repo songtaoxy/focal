@@ -28,6 +28,8 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
             viewController = makeReferencePickerPopover(rowID: rowID, columnID: column.id, isMultiSelect: false)
         } else if sheetTab == .tasks && column.id == FocalMTableColumns.dependsOn {
             viewController = makeReferencePickerPopover(rowID: rowID, columnID: column.id, isMultiSelect: true)
+        } else if typeID == .reference {
+            presentGenericReferencePicker(rowID: rowID, column: column, initialRaw: initial, screenFrame: screenFrame); return true
         } else if typeID == .date || typeID == ExtendedFieldTypeID.dateTime.fieldTypeID {
             let includeTime = typeID == ExtendedFieldTypeID.dateTime.fieldTypeID
             viewController = makeDatePickerPopover(
@@ -198,18 +200,9 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
         )
     }
 
-    private func makeEmailPopover(
-        initialRaw: String,
-        rowID: RowID,
-        columnID: ColumnID
-    ) -> WorkspaceEmailActionPopover {
-        WorkspaceEmailActionPopover(
-            initialRaw: initialRaw,
-            startInEditMode: initialRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            onCommit: { [weak self] updated in
-                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
-            }
-        )
+    private func makeEmailPopover(initialRaw: String, rowID: RowID, columnID: ColumnID) -> WorkspaceEmailActionPopover {
+        WorkspaceEmailActionPopover(initialRaw: initialRaw, startInEditMode: initialRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                    onCommit: { [weak self] in self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: $0) })
     }
 
     private func makeReferencePickerPopover(
@@ -245,17 +238,8 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
         )
     }
 
-    private func makeGeoLocationPopover(
-        initialRaw: String,
-        rowID: RowID,
-        columnID: ColumnID
-    ) -> WorkspaceGeoLocationPopover {
-        WorkspaceGeoLocationPopover(
-            initialRaw: initialRaw,
-            onCommit: { [weak self] updated in
-                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
-            }
-        )
+    private func makeGeoLocationPopover(initialRaw: String, rowID: RowID, columnID: ColumnID) -> WorkspaceGeoLocationPopover {
+        WorkspaceGeoLocationPopover(initialRaw: initialRaw, onCommit: { [weak self] in self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: $0) })
     }
 }
 #endif

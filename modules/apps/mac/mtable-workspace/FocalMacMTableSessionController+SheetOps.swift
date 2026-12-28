@@ -26,6 +26,7 @@ extension FocalMacMTableSessionController {
         do {
             _ = try await store.appendAndCommit(operation: .insertRow(rowID: targetID, rawCells: rawCells, atIndex: nil))
             await reloadTable(tableID: tableID, store: store)
+            syncGraphIndexTable(tableID)
             sheetStates[tableID]?.selectedRowID = targetID
             return targetID
         } catch {
@@ -46,6 +47,7 @@ extension FocalMacMTableSessionController {
         do {
             _ = try await store.appendAndCommit(operation: .updateCell(rowID: rowID, columnID: columnID, rawValue: value))
             await reloadTable(tableID: tableID, store: store)
+            syncGraphIndexTable(tableID)
             return true
         } catch {
             errorMessage = "更新单元格失败：\(error.localizedDescription)"
@@ -62,6 +64,7 @@ extension FocalMacMTableSessionController {
         do {
             _ = try await store.appendAndCommit(operation: .deleteRow(rowID: rowID))
             await reloadTable(tableID: tableID, store: store)
+            syncGraphIndexTable(tableID)
             return true
         } catch {
             errorMessage = "删除记录失败：\(error.localizedDescription)"
