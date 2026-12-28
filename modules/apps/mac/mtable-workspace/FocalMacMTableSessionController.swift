@@ -262,7 +262,6 @@ final class FocalMacMTableSessionController: ObservableObject {
             collapsedRowIDs: collapsedRowIDs,
             revision: sourceRevision &+ renderRevision &+ 1,
             workbenchState: workbenchController.workbenchState(for: tid),
-            visibleColumnIDsOverride: workbenchController.activeVisibleColumnIDs(for: tid, schema: FocalMTableSchemaBootstrap.tasksSchema),
             sidebarContext: sidebarFilterContext
         )
         childIDsByParent = projection.childIDsByParent

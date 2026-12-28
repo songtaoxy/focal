@@ -45,7 +45,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             palette: currentPalette,
             onApply: { [weak self] nextHidden in
                 guard let self, let nextHidden else { return }
-                self.controller.setHiddenColumns(nextHidden, for: tid)
+                let currentOrder = self.controller.workbenchController.workbenchState(for: tid).columnOrder
+                self.controller.setColumnsVisibilityAndOrder(
+                    hiddenIDs: nextHidden, columnOrder: currentOrder, for: tid
+                )
             },
             onApplyOrder: { [weak self] nextHidden, nextOrder in
                 guard let self, let nextHidden else { return }
@@ -54,10 +57,13 @@ extension FocalMacWorkbenchBarHost.Coordinator {
                 )
             },
             onSystemColumnsChange: { [weak self] nextSys, rowNumOverride in
-                self?.controller.mutateActiveWorkbenchState { state in
+                guard let self else { return }
+                self.controller.workbenchController.updateWorkbenchState(for: tid) { state in
                     state.visibleSystemColumns = nextSys
                     state.showRowNumberOverride = rowNumOverride
                 }
+                self.controller.persistActiveCustomViewState(tableID: tid)
+                self.controller.notifyWorkbenchChanged(for: tid)
             },
             onAddColumn: { [weak self] in self?.promptAddColumn() }
         )
