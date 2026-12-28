@@ -106,7 +106,7 @@ extension FocalMacTableHostView.Coordinator {
             rootItem.target = self
             rootItem.representedObject = rowID.rawValue
         }
-        let addChildItem = menu.addItem(withTitle: "新增子任务", action: #selector(contextAddChildTask(_:)), keyEquivalent: "")
+        let addChildItem = menu.addItem(withTitle: "新增子任务…", action: #selector(contextAddChildTask(_:)), keyEquivalent: "")
         addChildItem.target = self
         addChildItem.representedObject = rowID.rawValue
         if column.typeID == .singleSelect, !column.options.isEmpty {
@@ -227,33 +227,7 @@ extension FocalMacTableHostView.Coordinator {
 
     @objc func contextAddChildTask(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String else { return }
-        let parentRowID = RowID(raw)
-        let alert = NSAlert()
-        alert.messageText = "新增子任务"
-        let parentTitle = controller.rawValue(rowID: parentRowID, columnID: FocalMTableColumns.title)
-        alert.informativeText = parentTitle.isEmpty ? "将自动关联当前任务为父任务。" : "将自动归属到「\(parentTitle)」。"
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        input.placeholderString = "输入子任务标题"
-        alert.accessoryView = input
-        alert.addButton(withTitle: "创建")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let title = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        let uid = controller.rawValue(rowID: parentRowID, columnID: FocalMTableColumns.uid).trimmingCharacters(in: .whitespacesAndNewlines)
-        let parentToken = uid.isEmpty ? parentRowID.rawValue : uid
-        Task { [weak self] in
-            guard let self, let coord = self.controller.syncCoordinator else { return }
-            do {
-                let childID = try await coord.insertLightweightTodo(title: title, extraCells: [FocalMTableColumns.parentID: parentToken])
-                if self.controller.collapsedRowIDs.contains(parentRowID) { self.controller.toggleCollapse(rowID: parentRowID) }
-                await self.controller.reloadFromStore(coord)
-                self.controller.selectedRowID = childID
-                self.controller.lastSyncNote = "已新增子任务"
-            } catch {
-                self.controller.errorMessage = "新增子任务失败：\(error.localizedDescription)"
-            }
-        }
+        FocalMacSubtaskBatchSupport.presentBatchDialog(parentRowID: RowID(raw), controller: controller)
     }
 }
 #endif

@@ -664,7 +664,10 @@ func runAll() async throws {
     msSession.clearSelection()
     msSession.mutateActiveWorkbenchState { $0.groupByColumnID = nil }
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK, width_adapt_p7=OK, group_rows_p8=OK)")
+    // 17. P1/P2/P3 regressions: today-focus no implicit group, builtin parent_id toggle, no add-record footers, batch subtasks
+    try await runR3P3Assertions(coord: coord, session: msSession, groupProj: groupProj, sampleRows: dagRows)
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK, width_adapt_p7=OK, group_rows_p8=OK, p3_batch_subtask=OK)")
 }
 
 await MainActor.run {
@@ -734,6 +737,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacPeoplePickerPopover.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerPopover.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGroupRowSupport.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacSubtaskBatchSupport.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+WidthLayout.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+Geometry.swift" \
@@ -754,6 +758,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${WORK_DIR}/SessionTestShims.swift" \
   "${REPO_ROOT}/tools/verify/test_r3_mac_toolbar_assertions.swift" \
   "${REPO_ROOT}/tools/verify/test_r3_sidebar_nav_assertions.swift" \
+  "${REPO_ROOT}/tools/verify/test_r3_p3_assertions.swift" \
   "${WORK_DIR}/main.swift" \
   -o "${WORK_DIR}/r3_mac_test"
 
