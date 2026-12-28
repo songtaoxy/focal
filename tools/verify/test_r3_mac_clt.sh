@@ -451,7 +451,39 @@ func runAll() async throws {
     let trashedP3 = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/\(p3MDName)")
     if fm.fileExists(atPath: trashedP3.path) { try? fm.removeItem(at: trashedP3) }
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK)")
+    // 4. Dynamic multi-sheet catalog, store cache, sheet CRUD, and generic return stack (P1)
+    let msSession = FocalMacMTableSessionController()
+    msSession.syncCoordinator = coord
+    msSession.activeVaultRootURL = root
+    msSession.tableStores[FocalMTableIdentifiers.primaryTableID] = await coord.store
+    await msSession.reloadFromStore(coord)
+    await msSession.loadSheetCatalog(vaultRootURL: root, forceReopen: true)
+    expect(msSession.sheets.count >= 2, "dynamic catalog must load primary + tbl_contacts")
+    expect(msSession.tableStore(for: FocalMTableIdentifiers.contactsTableID) != nil, "contacts store must be cached in tableStores")
+    guard let newSheet = await msSession.createSheet(title: "客户清单") else {
+        fatalError("createSheet failed: \(msSession.errorMessage ?? "unknown")")
+    }
+    expect(msSession.activeTableID == newSheet.id, "createSheet must switch activeTableID to new sheet")
+    expect(msSession.tableStore(for: newSheet.id) != nil, "new sheet store must be cached by tableID")
+    let insertedCustom = await msSession.insertTableRow(
+        tableID: newSheet.id,
+        rawCells: [FocalSheetCatalogDefaults.primaryTitleColumnID: "Acme Corp"]
+    )
+    expect(insertedCustom != nil, "insertTableRow must succeed on custom sheet")
+    expect(msSession.snapshot(for: newSheet.id)?.rowCount == 1, "custom sheet snapshot must reflect inserted row")
+    let renamed = await msSession.renameSheet(tableID: newSheet.id, to: "重点客户")
+    expect(renamed && msSession.tableTitle(for: newSheet.id) == "重点客户", "renameSheet must update catalog title")
+    msSession.jumpToSheet(tableID: FocalMTableIdentifiers.contactsTableID, rowID: nil, fromColumnID: FocalSheetCatalogDefaults.primaryTitleColumnID)
+    expect(msSession.currentReturnTarget?.tableID == newSheet.id && msSession.currentReturnTarget?.rowTitle == "Acme Corp", "generic return stack must record custom source sheet/row")
+    msSession.returnToPreviousSheet()
+    expect(msSession.activeTableID == newSheet.id && msSession.returnStack.isEmpty, "returnToPreviousSheet must restore custom sheet")
+    let deletedPrimary = await msSession.deleteSheet(tableID: FocalMTableIdentifiers.primaryTableID)
+    expect(!deletedPrimary, "deleteSheet must refuse primary table")
+    let deletedCustom = await msSession.deleteSheet(tableID: newSheet.id)
+    expect(deletedCustom && msSession.tableStore(for: newSheet.id) == nil, "deleteSheet must remove custom sheet and evict store cache")
+    expect(msSession.activeTableID != newSheet.id, "deleting active sheet must fall back to a valid sheet")
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK)")
 }
 
 await MainActor.run {
@@ -496,12 +528,16 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   -lVellumLite -lVellumDesign -lVellumKernel \
   -framework AppKit -framework SwiftUI -framework CryptoKit -framework Foundation -lsqlite3 \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableModels.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacSheetCatalogModels.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerModel.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sync.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Batch.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sheets.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+SheetOps.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Contacts.swift" \
+  "${REPO_ROOT}/modules/apps/shared/record-form/FocalRecordFormPeoplePickerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalSourceDrawerView.swift" \

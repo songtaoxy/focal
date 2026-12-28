@@ -18,7 +18,11 @@ final class FocalMacMTableSessionController: ObservableObject {
     }()
 
     @Published private(set) var mode: FocalMacComplexityMode
+    @Published var activeTableID: String = FocalMTableIdentifiers.primaryTableID
     @Published var activeTab: FocalMacSheetTab = .tasks
+    @Published var sheetCatalog: PackageMultiTableCatalog?
+    @Published var sheets: [FocalSheetDescriptor] = []
+    @Published var sheetStates: [String: FocalSheetState] = [:]
     @Published private(set) var renderedSnapshot: DatasetSnapshot
     @Published private(set) var contactsSnapshot: DatasetSnapshot
     @Published private(set) var hierarchyContext: HierarchyTreeRenderContext
@@ -30,10 +34,11 @@ final class FocalMacMTableSessionController: ObservableObject {
     @Published var selectedColumnID: ColumnID?
     @Published var contactsSelectedRowID: RowID?
     @Published var contactsSelectedColumnID: ColumnID?
-    @Published var returnStack: [FocalTaskReturnTarget] = []
+    @Published var returnStack: [FocalSheetReturnTarget] = []
     @Published var isDeleteConfirmPresented: Bool = false
     @Published var deleteImpactPreview: FocalBatchDeleteImpact?
     @Published var pendingRevealTarget: FocalPendingRevealTarget?
+    @Published var pendingSheetRevealTarget: FocalSheetRevealTarget?
     private var nextRevealToken: UInt64 = 0
     /// Decoupled right inspector visibility; selecting or double-clicking a grid cell never flips this on.
     @Published var isInspectorPresented: Bool = false
@@ -42,11 +47,12 @@ final class FocalMacMTableSessionController: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var renderRevision: UInt64 = 0
     @Published private(set) var contactsRenderRevision: UInt64 = 0
+    @Published var sheetRenderRevision: UInt64 = 0
     @Published private(set) var rowCount: Int = 0
     @Published var activeVaultRootURL: URL?
 
     var syncCoordinator: VaultSyncCoordinator?
-    var contactsStore: PackageStore?
+    var tableStores: [String: PackageStore] = [:]
     var baseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
     var contactsBaseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
     var sourceRevision: UInt64 = 0
@@ -170,18 +176,24 @@ final class FocalMacMTableSessionController: ObservableObject {
         contactsRenderRevision &+= 1
     }
 
-    func resetContactsState() {
+    func clearContactsMirror() {
         let contactsSchema = FocalMTableSchemaBootstrap.contactsSchema
         let contactsBase = BaseArenaSnapshot(datasetID: FocalMTableIdentifiers.contactsDatasetID, generation: 0, schema: contactsSchema, rows: [])
-        contactsStore = nil
         contactsBaseRows = []
         contactsSourceRevision = 0
         contactsSnapshot = DatasetSnapshot(base: contactsBase, schema: contactsSchema)
         contactsSelectedRowID = nil
         contactsSelectedColumnID = nil
+        contactsRenderRevision &+= 1
+    }
+
+    func resetContactsState() {
+        tableStores.removeValue(forKey: FocalMTableIdentifiers.contactsTableID)
+        sheetStates.removeValue(forKey: FocalMTableIdentifiers.contactsTableID)
+        clearContactsMirror()
         returnStack = []
         activeTab = .tasks
-        contactsRenderRevision &+= 1
+        activeTableID = FocalMTableIdentifiers.primaryTableID
     }
 
     func bumpTaskRenderRevision() {
@@ -192,13 +204,22 @@ final class FocalMacMTableSessionController: ObservableObject {
         FocalContactPickerItem.fromRows(contactsBaseRows)
     }
 
-    func requestReveal(tab: FocalMacSheetTab, rowID: RowID, columnID: ColumnID? = nil) {
+    func requestReveal(tableID: String, rowID: RowID, columnID: ColumnID? = nil) {
         nextRevealToken &+= 1
-        pendingRevealTarget = FocalPendingRevealTarget(tab: tab, rowID: rowID, columnID: columnID, token: nextRevealToken)
+        pendingSheetRevealTarget = FocalSheetRevealTarget(tableID: tableID, rowID: rowID, columnID: columnID, token: nextRevealToken)
+        if let tab = FocalSheetKind.legacyTab(for: tableID) {
+            pendingRevealTarget = FocalPendingRevealTarget(tab: tab, rowID: rowID, columnID: columnID, token: nextRevealToken)
+        }
+    }
+
+    func requestReveal(tab: FocalMacSheetTab, rowID: RowID, columnID: ColumnID? = nil) {
+        let targetTableID = (tab == .contacts) ? FocalMTableIdentifiers.contactsTableID : FocalMTableIdentifiers.primaryTableID
+        requestReveal(tableID: targetTableID, rowID: rowID, columnID: columnID)
     }
 
     func clearPendingRevealTarget(token: UInt64) {
         if pendingRevealTarget?.token == token { pendingRevealTarget = nil }
+        if pendingSheetRevealTarget?.token == token { pendingSheetRevealTarget = nil }
     }
 
     func createContactPickerItem(name: String) async -> FocalContactPickerItem? {
