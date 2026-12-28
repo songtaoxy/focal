@@ -53,6 +53,14 @@ struct FocalTaskReturnTarget: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One-shot reveal directive instructing `FocalMacTableHostView` to center and select a target cell.
+struct FocalPendingRevealTarget: Equatable, Sendable {
+    let tab: FocalMacSheetTab
+    let rowID: RowID
+    let columnID: ColumnID?
+    let token: UInt64
+}
+
 /// Dual complexity mode mapped directly to `focal.mtable` preset `ViewID`s.
 enum FocalMacComplexityMode: String, CaseIterable, Identifiable, Sendable {
     case lightList

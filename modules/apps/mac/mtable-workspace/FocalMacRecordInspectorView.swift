@@ -52,7 +52,18 @@ struct FocalMacRecordInspectorView: View {
                     onCopyText: copyToPasteboard,
                     onOpenFileURL: openFileURL,
                     onRevealFileURL: revealFileURL,
-                    onDone: handleDone
+                    onDone: handleDone,
+                    contacts: controller.contactPickerItems,
+                    onCreateContact: { name in await controller.createContactPickerItem(name: name) },
+                    onJumpToContact: { contactRowID, token, colID in
+                        controller.selectedRowID = self.rowID
+                        if let contactRowID {
+                            controller.jumpToContact(rowID: contactRowID, from: colID)
+                        } else {
+                            controller.jumpToContact(matching: token, from: colID)
+                        }
+                    },
+                    onManageContacts: { controller.switchTab(.contacts) }
                 )
             }
         }

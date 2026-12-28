@@ -29,6 +29,8 @@ final class FocalMacMTableSessionController: ObservableObject {
     @Published var contactsSelectedRowID: RowID?
     @Published var contactsSelectedColumnID: ColumnID?
     @Published var returnStack: [FocalTaskReturnTarget] = []
+    @Published var pendingRevealTarget: FocalPendingRevealTarget?
+    private var nextRevealToken: UInt64 = 0
     /// Decoupled right inspector visibility; selecting or double-clicking a grid cell never flips this on.
     @Published var isInspectorPresented: Bool = false
     @Published var isSyncing: Bool = false
@@ -180,6 +182,25 @@ final class FocalMacMTableSessionController: ObservableObject {
 
     func bumpTaskRenderRevision() {
         renderRevision &+= 1
+    }
+
+    var contactPickerItems: [FocalContactPickerItem] {
+        FocalContactPickerItem.fromRows(contactsBaseRows)
+    }
+
+    func requestReveal(tab: FocalMacSheetTab, rowID: RowID, columnID: ColumnID? = nil) {
+        nextRevealToken &+= 1
+        pendingRevealTarget = FocalPendingRevealTarget(tab: tab, rowID: rowID, columnID: columnID, token: nextRevealToken)
+    }
+
+    func clearPendingRevealTarget(token: UInt64) {
+        if pendingRevealTarget?.token == token { pendingRevealTarget = nil }
+    }
+
+    func createContactPickerItem(name: String) async -> FocalContactPickerItem? {
+        guard let rowID = await insertContact(name: name),
+              let row = contactsBaseRows.first(where: { $0.id == rowID }) else { return nil }
+        return FocalContactPickerItem.from(row: row)
     }
 
     func rebuildProjection() {

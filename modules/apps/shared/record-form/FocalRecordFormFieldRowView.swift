@@ -1,3 +1,4 @@
+import FocalVaultBridge
 import Foundation
 import MTableFormUI
 import MTableKernel
@@ -10,6 +11,10 @@ struct FocalRecordFormFieldRowView: View {
     let onDraftChange: (String) -> Void
     let onCommit: () -> Void
     let onAction: (MTableFormEntityAction) -> Void
+    var contacts: [FocalContactPickerItem] = []
+    var onCreateContact: ((String) async -> FocalContactPickerItem?)? = nil
+    var onJumpToContact: ((RowID?, String?, ColumnID) -> Void)? = nil
+    var onManageContacts: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -58,6 +63,18 @@ struct FocalRecordFormFieldRowView: View {
             Text(item.valueText.isEmpty ? "—" : item.valueText)
                 .font(.body).foregroundStyle(.primary).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        } else if FocalMTableColumns.peopleSingleColumns.contains(item.column.id)
+                    || FocalMTableColumns.peopleMultiColumns.contains(item.column.id) {
+            FocalRecordFormPeoplePickerView(
+                columnID: item.column.id,
+                isMultiSelect: FocalMTableColumns.peopleMultiColumns.contains(item.column.id),
+                rawValue: item.valueText,
+                contacts: contacts,
+                onCommitValue: { updated in onDraftChange(updated); onCommit() },
+                onCreateContact: onCreateContact,
+                onJumpToContact: onJumpToContact,
+                onManageContacts: onManageContacts
+            )
         } else if let ext = ExtendedFieldTypeID(fieldTypeID: item.column.typeID) {
             switch ext {
             case .dateTime: dateControl(includeTime: true)

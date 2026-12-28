@@ -1,5 +1,6 @@
 #if os(macOS)
 import FocalDesign
+import MTableSurface
 import MTableWorkbench
 import SwiftUI
 
@@ -23,23 +24,18 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
-            if controller.activeTab == .tasks {
-                FocalMacTableHostView(
-                    controller: controller,
-                    snapshotOverride: projected.snapshot,
-                    hierarchyOverride: projected.hierarchyContext,
-                    baselineOverlay: controller.mode == .projectEng ? baselineController.overlayContext : nil,
-                    overlayRevision: baselineController.overlayRevision
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView(
-                    "通讯录工作表（\(controller.contactsList.count) 人）",
-                    systemImage: "person.2",
-                    description: Text("请使用右下角「+ 新建人员」维护联系人，通讯录网格交互将在下一步接入。")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            FocalMacTableHostView(
+                controller: controller,
+                snapshotOverride: controller.activeTab == .tasks ? projected.snapshot : controller.contactsSnapshot,
+                hierarchyOverride: controller.activeTab == .tasks
+                    ? projected.hierarchyContext
+                    : HierarchyTreeRenderContext(isTreeMode: false, treeColumnIndex: 0, rowsByIndex: [:], collapsedRowIDs: []),
+                baselineOverlay: (controller.activeTab == .tasks && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
+                overlayRevision: controller.activeTab == .tasks ? baselineController.overlayRevision : 0,
+                sheetTab: controller.activeTab,
+                revisionOverride: controller.activeTab == .tasks ? controller.renderRevision : controller.contactsRenderRevision
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             FocalMacSheetTabFooterBar(
                 controller: controller,

@@ -159,9 +159,19 @@ extension FocalMacMTableSessionController {
             if returnStack.last != target { returnStack.append(target) }
         }
         activeTab = .contacts
-        contactsSelectedRowID = rowID ?? contactsSelectedRowID ?? contactsBaseRows.first?.id
+        let targetRowID = rowID ?? contactsSelectedRowID ?? contactsBaseRows.first?.id
+        contactsSelectedRowID = targetRowID
+        if let targetRowID {
+            requestReveal(tab: .contacts, rowID: targetRowID, columnID: FocalMTableColumns.contactName)
+        }
         if contactsStore == nil, activeVaultRootURL != nil {
-            Task { await ensureContactsLoaded() }
+            Task {
+                await ensureContactsLoaded()
+                if let resolved = rowID ?? self.contactsBaseRows.first?.id, self.activeTab == .contacts {
+                    self.contactsSelectedRowID = resolved
+                    self.requestReveal(tab: .contacts, rowID: resolved, columnID: FocalMTableColumns.contactName)
+                }
+            }
         }
     }
 
@@ -176,6 +186,7 @@ extension FocalMacMTableSessionController {
         if mode != target.mode { switchMode(target.mode) }
         selectedRowID = target.rowID
         selectedColumnID = target.columnID
+        requestReveal(tab: .tasks, rowID: target.rowID, columnID: target.columnID)
         bumpTaskRenderRevision()
     }
 

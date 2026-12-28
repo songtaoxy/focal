@@ -19,6 +19,10 @@ struct FocalRecordFormSheet: View {
     var onDone: (() -> Void)?
     var baselineBadge: FocalBaselineRowBadge? = nil
     var baselineTitle: String? = nil
+    var contacts: [FocalContactPickerItem] = []
+    var onCreateContact: ((String) async -> FocalContactPickerItem?)? = nil
+    var onJumpToContact: ((RowID?, String?, ColumnID) -> Void)? = nil
+    var onManageContacts: (() -> Void)? = nil
 
     @Environment(\.openURL) private var openURL
     @State private var localActionHint: String?
@@ -117,7 +121,11 @@ struct FocalRecordFormSheet: View {
                                 item: item,
                                 onDraftChange: { model.updateDraftValue($0, for: item.column.id) },
                                 onCommit: { Task { await model.commitField(item.column.id) } },
-                                onAction: handleEntityAction
+                                onAction: handleEntityAction,
+                                contacts: contacts,
+                                onCreateContact: onCreateContact,
+                                onJumpToContact: onJumpToContact,
+                                onManageContacts: onManageContacts
                             )
                         }
                     } header: {
