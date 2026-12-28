@@ -81,6 +81,9 @@ struct FocalMacRecordInspectorView: View {
                 controller.switchMode(target)
             }
         }
+        .onDisappear {
+            Task { @MainActor in await bridge.commitDirtyAndSync() }
+        }
     }
 
     private func handleDone() {
