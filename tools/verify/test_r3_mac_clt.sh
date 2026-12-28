@@ -361,6 +361,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableModels.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sync.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalSourceDrawerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalEntityPopoverBridge.swift" \
