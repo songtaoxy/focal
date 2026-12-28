@@ -119,6 +119,8 @@ extension FocalMacTableHostView.Coordinator {
             menu.addItem(parent)
         }
         menu.addItem(.separator())
+        let selectAllItem = menu.addItem(withTitle: "全选可见任务以批量操作（⌘A）", action: #selector(contextSelectAllForBatch(_:)), keyEquivalent: "")
+        selectAllItem.target = self
         let delItem = menu.addItem(withTitle: "删除任务…", action: #selector(contextDeleteSingleRow(_:)), keyEquivalent: "")
         delItem.target = self
         delItem.representedObject = rowID.rawValue

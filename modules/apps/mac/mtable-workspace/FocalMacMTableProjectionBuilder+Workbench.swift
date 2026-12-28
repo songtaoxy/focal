@@ -15,9 +15,10 @@ extension FocalMacMTableProjectionBuilder {
         collapsedRowIDs: Set<RowID>,
         revision: UInt64,
         workbenchState: TableWorkbenchState?,
-        visibleColumnIDsOverride: [ColumnID]? = nil
+        visibleColumnIDsOverride: [ColumnID]? = nil,
+        sidebarContext: FocalSidebarFilterContext? = nil
     ) -> Output {
-        guard let state = workbenchState, requiresWorkbenchProjection(state: state, visibleColumnIDsOverride: visibleColumnIDsOverride, mode: mode) else {
+        guard let state = workbenchState, requiresWorkbenchProjection(state: state, visibleColumnIDsOverride: visibleColumnIDsOverride, mode: mode, sidebarContext: sidebarContext) else {
             return build(rows: rows, mode: mode, collapsedRowIDs: collapsedRowIDs, revision: revision)
         }
 
@@ -36,7 +37,11 @@ extension FocalMacMTableProjectionBuilder {
         let baseRawByID = buildParentAndIDMaps(rows: rows)
 
         let query = state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasSidebarFilter = (sidebarContext?.isActive == true)
         let directMatchIDs: Set<RowID> = Set(rows.compactMap { row in
+            if let ctx = sidebarContext, ctx.isActive, !FocalSidebarFilterMatcher.matches(rawCells: row.rawCells, context: ctx, fullColumns: fullColumns) {
+                return nil
+            }
             if !query.isEmpty {
                 let hit = fullColumns.contains { col in
                     ((row.rawCells[col.id] ?? nil) ?? "").localizedCaseInsensitiveContains(query)
@@ -51,9 +56,10 @@ extension FocalMacMTableProjectionBuilder {
         })
 
         // Include ancestors of matched rows when displaying tree mode so hierarchy stays connected.
-        let isGrouped = (state.groupByColumnID != nil)
+        let effectiveGroupByID = state.groupByColumnID ?? sidebarContext?.effectiveGroupByColumnID
+        let isGrouped = (effectiveGroupByID != nil)
         var includedIDs = directMatchIDs
-        if !isGrouped && (!query.isEmpty || !state.filterRules.isEmpty) {
+        if !isGrouped && (!query.isEmpty || !state.filterRules.isEmpty || hasSidebarFilter) {
             for rowID in directMatchIDs {
                 var cur = baseRawByID.parentByRow[rowID]
                 var guardSet = Set<RowID>()
@@ -72,7 +78,7 @@ extension FocalMacMTableProjectionBuilder {
             rows: rows
         )
         let evalSnapshot = DatasetSnapshot(base: evalBase, schema: TableSchema(columns: fullColumns))
-        let activeSorts = state.effectiveMultiSorts
+        let activeSorts = state.effectiveMultiSorts.isEmpty ? (sidebarContext?.effectiveSortKeys ?? []) : state.effectiveMultiSorts
         let sortSummary = formatSortSummary(activeSorts, columns: fullColumns)
 
         let targetColumns = resolveVisibleColumns(
@@ -89,7 +95,7 @@ extension FocalMacMTableProjectionBuilder {
         let groupCounts: [(label: String, count: Int)]
         let hierarchyCtx: HierarchyTreeRenderContext
 
-        if let groupColID = state.groupByColumnID, let groupCol = fullColumns.first(where: { $0.id == groupColID }) {
+        if let groupColID = effectiveGroupByID, let groupCol = fullColumns.first(where: { $0.id == groupColID }) {
             var matchedOrder = rows.map(\.id).filter { directMatchIDs.contains($0) }
             if !activeSorts.isEmpty {
                 matchedOrder = WorkspaceViewSpaceProjector.sortRows(matchedOrder, by: activeSorts, in: evalSnapshot)
@@ -193,8 +199,10 @@ extension FocalMacMTableProjectionBuilder {
     private static func requiresWorkbenchProjection(
         state: TableWorkbenchState,
         visibleColumnIDsOverride: [ColumnID]?,
-        mode: FocalMacComplexityMode
+        mode: FocalMacComplexityMode,
+        sidebarContext: FocalSidebarFilterContext?
     ) -> Bool {
+        if sidebarContext?.isActive == true { return true }
         if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         if !state.filterRules.isEmpty { return true }
         if !state.effectiveMultiSorts.isEmpty { return true }

@@ -11,6 +11,7 @@ import SwiftUI
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
     @ObservedObject var baselineController: FocalMacBaselineController
+    var emptyStateActions = FocalMacEmptyStateActions()
     @State private var showViewTabStrip = false
 
     var body: some View {
@@ -56,30 +57,28 @@ struct FocalMacMTableWorkspacePane: View {
                 showTabStrip: $showViewTabStrip
             )
             .frame(height: showViewTabStrip ? 62 : 34)
-            if isTasksSheet {
-                FocalMacBatchActionBar(controller: controller)
+            Group {
+                if wbState.viewMode == .grid {
+                    FocalMacTableHostView(
+                        controller: controller, snapshotOverride: wbProjection.snapshot,
+                        hierarchyOverride: wbProjection.hierarchyContext,
+                        baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
+                        overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
+                        sheetTab: isContactsSheet ? .contacts : .tasks, revisionOverride: activeRevision
+                    )
+                } else {
+                    FocalMacMultiViewHost(
+                        controller: controller, tableID: controller.activeTableID, snapshot: wbProjection.snapshot,
+                        viewMode: wbState.viewMode, groupByColumnID: wbState.groupByColumnID, isLocked: wbState.isLocked
+                    )
+                }
             }
-            if wbState.viewMode == .grid {
-                FocalMacTableHostView(
-                    controller: controller,
-                    snapshotOverride: wbProjection.snapshot,
-                    hierarchyOverride: wbProjection.hierarchyContext,
-                    baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
-                    overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
-                    sheetTab: isContactsSheet ? .contacts : .tasks,
-                    revisionOverride: activeRevision
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                FocalMacMultiViewHost(
-                    controller: controller,
-                    tableID: controller.activeTableID,
-                    snapshot: wbProjection.snapshot,
-                    viewMode: wbState.viewMode,
-                    groupByColumnID: wbState.groupByColumnID,
-                    isLocked: wbState.isLocked
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) { if isTasksSheet { FocalMacBatchActionBar(controller: controller) } }
+            .overlay {
+                if isTasksSheet && controller.rowCount > 0 && wbProjection.snapshot.rowCount == 0 {
+                    FocalMacMTableEmptyStateView(controller: controller, actions: emptyStateActions)
+                }
             }
             Divider()
             FocalMacSheetTabFooterBar(
