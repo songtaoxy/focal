@@ -14,6 +14,7 @@ struct FocalRecordFormSheet: View {
     var showModeSwitcher: Bool = true
     var onCopyText: ((String) -> Void)?
     var onOpenFileURL: ((URL) -> Void)?
+    var onRevealFileURL: ((URL) -> Void)? = nil
     var onDone: (() -> Void)?
     var baselineBadge: FocalBaselineRowBadge? = nil
     var baselineTitle: String? = nil
@@ -161,6 +162,7 @@ struct FocalRecordFormSheet: View {
         switch FocalRecordFormEntityActionHelper.resolve(action, recordID: bridge.rowID?.rawValue, vaultRootURL: bridge.vaultRootURL) {
         case .openURL(let url): openURL(url)
         case .openFile(let url): if let onOpenFileURL { onOpenFileURL(url) } else { openURL(url) }
+        case .revealFile(let url): if let onRevealFileURL { onRevealFileURL(url) } else { openURL(url.deletingLastPathComponent()) }
         case .copy(let text): onCopyText?(text); localActionHint = "已复制：\(text)"
         case .icloudPending(let url): localActionHint = "文件云端同步中：\(url.lastPathComponent)"
         case .unavailable(let reason): localActionHint = reason

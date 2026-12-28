@@ -51,6 +51,7 @@ struct FocalMacRecordInspectorView: View {
                     showModeSwitcher: true,
                     onCopyText: copyToPasteboard,
                     onOpenFileURL: openFileURL,
+                    onRevealFileURL: revealFileURL,
                     onDone: handleDone
                 )
             }
@@ -110,6 +111,20 @@ struct FocalMacRecordInspectorView: View {
             }
         } else {
             _ = handlers.openWithDefaultApp?(url, fileValue)
+        }
+    }
+
+    private func revealFileURL(_ url: URL) {
+        let vaultRoot = controller.activeVaultRootURL ?? bridge.vaultRootURL
+        let revealed: Bool? = try? FocalEntityPopoverBridge.shared.bookmarkStore.withSecurityScopedAccess(
+            for: url.path,
+            packageParentURL: vaultRoot
+        ) { scopedURL, _ in
+            NSWorkspace.shared.activateFileViewerSelecting([scopedURL])
+            return true
+        }
+        if revealed != true {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
 }

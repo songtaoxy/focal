@@ -95,6 +95,7 @@ enum FocalRecordFormSourceState: Equatable, Sendable {
 enum FocalRecordFormResolvedAction: Equatable, Sendable {
     case openURL(URL)
     case openFile(URL)
+    case revealFile(URL)
     case copy(String)
     case icloudPending(URL)
     case unavailable(String)
@@ -110,19 +111,33 @@ enum FocalRecordFormEntityActionHelper {
         case .copyValue(let text):
             return .copy(text)
         case .openFilePath(let fileValue):
-            guard let vaultRootURL else { return .openFile(URL(fileURLWithPath: fileValue.path)) }
-            switch FocalPathResolver.resolve(fileValue.path, recordID: recordID, vaultRootURL: vaultRootURL) {
-            case .resolved(let url, _, _): return .openFile(url)
-            case .icloudDownloading(let expected, _): return .icloudPending(expected)
-            case .missing(let expected): return .unavailable("未找到文件：\(expected.lastPathComponent)")
-            case .rejectedPathEscape(let raw): return .unavailable("已拦截越界路径：\(raw)")
-            case .empty: return .unavailable("路径为空")
-            }
+            return resolveFilePath(fileValue, recordID: recordID, vaultRootURL: vaultRootURL, asReveal: false)
+        case .revealFilePath(let fileValue):
+            return resolveFilePath(fileValue, recordID: recordID, vaultRootURL: vaultRootURL, asReveal: true)
         case .callPhone, .messagePhone, .composeEmail, .openURL, .openGeoLocation:
             guard let url = MTableFormEntityActionRouter.systemURL(for: action) else {
                 return .unavailable("无法生成系统动作链接")
             }
             return .openURL(url)
+        }
+    }
+
+    private static func resolveFilePath(
+        _ fileValue: MTableFilePathValue,
+        recordID: String?,
+        vaultRootURL: URL?,
+        asReveal: Bool
+    ) -> FocalRecordFormResolvedAction {
+        guard let vaultRootURL else {
+            let rawURL = URL(fileURLWithPath: fileValue.path)
+            return asReveal ? .revealFile(rawURL) : .openFile(rawURL)
+        }
+        switch FocalPathResolver.resolve(fileValue.path, recordID: recordID, vaultRootURL: vaultRootURL) {
+        case .resolved(let url, _, _): return asReveal ? .revealFile(url) : .openFile(url)
+        case .icloudDownloading(let expected, _): return .icloudPending(expected)
+        case .missing(let expected): return .unavailable("未找到文件：\(expected.lastPathComponent)")
+        case .rejectedPathEscape(let raw): return .unavailable("已拦截越界路径：\(raw)")
+        case .empty: return .unavailable("路径为空")
         }
     }
 }
