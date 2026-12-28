@@ -14,6 +14,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public internal(set) var snapshot: TaskGridSnapshot?
     @Published public internal(set) var analyticsReport: WorkspaceAnalyticsReport?
     @Published public internal(set) var isAnalyticsSelected: Bool = false
+    @Published public internal(set) var activeAnalyticsFilter: AnalyticsDrilldownFilter? = nil
     @Published public internal(set) var isClipVaultSelected: Bool = false
     @Published public internal(set) var clipVaultLocation: ResolvedClipStorageLocation?
     @Published public internal(set) var clipVaultItems: [ClipVaultItem] = []
@@ -55,6 +56,7 @@ public final class AppCoordinator: ObservableObject {
 
     public var canUndo: Bool { undoState.canUndo }
     public var canRedo: Bool { undoState.canRedo }
+    public var returnToAnalyticsAvailable: Bool { activeAnalyticsFilter != nil }
 
     public init(initialViewPresets: [ViewSpec] = ViewSpec.builtInDefaults) {
         self.viewPresets = initialViewPresets
@@ -102,13 +104,13 @@ public final class AppCoordinator: ObservableObject {
     public func closeActiveSpace() async {
         if let session = activeSession { await session.close() }
         activeSession = nil; activeSpace = nil; snapshot = nil
-        analyticsReport = nil; isAnalyticsSelected = false; isClipVaultSelected = false; selectedClipVaultItem = nil; cachedProjectHierarchy = []; selectedProjectPath = nil
+        analyticsReport = nil; isAnalyticsSelected = false; activeAnalyticsFilter = nil; isClipVaultSelected = false; selectedClipVaultItem = nil; cachedProjectHierarchy = []; selectedProjectPath = nil
         searchResults = nil; activeSearchQuery = ""
         undoState = .empty; highlightedTaskAnchor = nil
     }
 
     public func selectView(_ spec: ViewSpec) async {
-        isAnalyticsSelected = false; isClipVaultSelected = false; selectedViewSpec = spec
+        isAnalyticsSelected = false; activeAnalyticsFilter = nil; isClipVaultSelected = false; selectedViewSpec = spec
         await refreshActiveView()
     }
 

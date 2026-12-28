@@ -6,6 +6,7 @@ public extension AppCoordinator {
     func selectProject(path: String?) {
         let normalized = path.map { ProjectHierarchyBuilder.normalizeFolderPath($0) }
         selectedProjectPath = (normalized?.isEmpty == true) ? nil : normalized
+        activeAnalyticsFilter = nil
     }
 
     /// Display title for the currently selected project directory, if any.
