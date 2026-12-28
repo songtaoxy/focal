@@ -23,16 +23,25 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
-            FocalMacTableHostView(
-                controller: controller,
-                snapshotOverride: projected.snapshot,
-                hierarchyOverride: projected.hierarchyContext,
-                baselineOverlay: controller.mode == .projectEng ? baselineController.overlayContext : nil,
-                overlayRevision: baselineController.overlayRevision
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if controller.activeTab == .tasks {
+                FocalMacTableHostView(
+                    controller: controller,
+                    snapshotOverride: projected.snapshot,
+                    hierarchyOverride: projected.hierarchyContext,
+                    baselineOverlay: controller.mode == .projectEng ? baselineController.overlayContext : nil,
+                    overlayRevision: baselineController.overlayRevision
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView(
+                    "通讯录工作表（\(controller.contactsList.count) 人）",
+                    systemImage: "person.2",
+                    description: Text("请使用右下角「+ 新建人员」维护联系人，通讯录网格交互将在下一步接入。")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             Divider()
-            FocalMacRollupFooterBar(
+            FocalMacSheetTabFooterBar(
                 controller: controller,
                 baselineStatusNote: controller.mode == .projectEng ? baselineController.statusNote : nil
             )
@@ -81,23 +90,32 @@ struct FocalMacModeSwitcherCapsule: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(FocalMacComplexityMode.allCases) { item in
-                modeCapsule(item)
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(FocalMacComplexityMode.allCases) { item in
+                    modeCapsule(item)
+                }
+            }
+            .padding(2)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
+            )
+            .help("切换轻量清单 / 项目工程视图模式")
+
+            if controller.activeTab == .contacts, controller.currentReturnTarget != nil {
+                FocalMacReturnTaskCapsule(controller: controller)
             }
         }
-        .padding(2)
-        .background(
-            Capsule(style: .continuous)
-                .fill(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
-        )
-        .help("切换轻量清单 / 项目工程视图模式")
     }
 
     private func modeCapsule(_ item: FocalMacComplexityMode) -> some View {
-        let isActive = (controller.mode == item)
+        let isActive = (controller.activeTab == .tasks && controller.mode == item)
         return Button {
             controller.switchMode(item)
+            if controller.activeTab != .tasks {
+                controller.switchTab(.tasks)
+            }
         } label: {
             Label(item.title, systemImage: item.iconName)
                 .font(isActive ? FocalTypography.caption.weight(.semibold) : FocalTypography.caption)
@@ -187,78 +205,6 @@ struct FocalMacQuickTodoButton: View {
         quickTodoTitle = ""
         isQuickAddOpen = false
         Task { await controller.insertQuickTodo(title: title) }
-    }
-}
-
-/// Bottom summary bar displaying weighted progress rollup, task counts, and `.md` sync status.
-struct FocalMacRollupFooterBar: View {
-    @ObservedObject var controller: FocalMacMTableSessionController
-    var baselineStatusNote: String? = nil
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let s = controller.summary
-        let ratio = max(0, min(1, s.weightedProgress / 100.0))
-        return HStack(spacing: 12) {
-            metricBadge(label: "总计", value: "\(s.totalCount)", color: FocalColorPalette.secondaryText.color)
-            metricBadge(label: "完成", value: "\(s.doneCount)", color: FocalColorPalette.accent.color)
-            metricBadge(label: "进行中", value: "\(s.inProgressCount)", color: .blue)
-            if s.blockedCount > 0 {
-                metricBadge(label: "阻塞", value: "\(s.blockedCount)", color: FocalColorPalette.statusBlocked.color)
-            }
-            if s.collapsedCount > 0 {
-                metricBadge(label: "已折叠", value: "\(s.collapsedCount)", color: FocalColorPalette.tertiaryText.color)
-            }
-
-            if controller.isSyncing {
-                HStack(spacing: 5) {
-                    ProgressView().controlSize(.mini)
-                    Text("同步中…")
-                        .font(FocalTypography.caption)
-                        .foregroundStyle(FocalColorPalette.secondaryText.color)
-                }
-            } else if let note = controller.lastSyncNote ?? baselineStatusNote {
-                Text(note)
-                    .font(FocalTypography.caption)
-                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-
-            Spacer()
-            HStack(spacing: 8) {
-                Text("加权进度")
-                    .font(FocalTypography.caption)
-                    .foregroundStyle(FocalColorPalette.secondaryText.color)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule(style: .continuous)
-                            .fill(FocalColorPalette.surface(for: .tier2, scheme: colorScheme))
-                        Capsule(style: .continuous)
-                            .fill(FocalColorPalette.accent.color)
-                            .frame(width: max(0, geo.size.width * ratio))
-                    }
-                }
-                .frame(width: 110, height: 6)
-                Text(String(format: "%.0f%%", s.weightedProgress))
-                    .font(FocalTypography.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(FocalColorPalette.primaryText.color)
-                    .frame(minWidth: 34, alignment: .trailing)
-            }
-            Text("\(controller.mode.visibleColumnIDs.count) 列")
-                .font(FocalTypography.caption.monospacedDigit())
-                .foregroundStyle(FocalColorPalette.tertiaryText.color)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
-    }
-
-    private func metricBadge(label: String, value: String, color: Color) -> some View {
-        HStack(spacing: 4) {
-            Text(label).font(FocalTypography.caption).foregroundStyle(FocalColorPalette.tertiaryText.color)
-            Text(value).font(FocalTypography.caption.monospacedDigit().weight(.semibold)).foregroundStyle(color)
-        }
     }
 }
 #endif
