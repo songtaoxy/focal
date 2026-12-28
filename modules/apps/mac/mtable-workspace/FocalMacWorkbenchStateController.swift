@@ -52,6 +52,10 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         return packageURL.appendingPathComponent("tables", isDirectory: true).appendingPathComponent(tableID, isDirectory: true)
     }
 
+    static func defaultWorkbenchState() -> TableWorkbenchState {
+        TableWorkbenchState(widthMode: .fitWindow)
+    }
+
     func seedTasksDefaults(mode: FocalMacComplexityMode, schema: TableSchema) {
         let tid = FocalMTableIdentifiers.primaryTableID
         let builtins = Self.builtinTasksViewItems()
@@ -59,7 +63,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         tableDatasetIDs[tid] = FocalMTableIdentifiers.tasksDatasetID
         viewStoresByTableID[tid] = ViewStore(views: builtins.map(\.config), activeViewID: mode.viewID)
         activeViewIDByTableID[tid] = mode.viewID
-        var state = statesByTableID[tid] ?? TableWorkbenchState()
+        var state = statesByTableID[tid] ?? Self.defaultWorkbenchState()
         if let item = builtins.first(where: { $0.id == mode.viewID }) {
             state.applyViewSpaceItem(item, schema: schema)
         }
@@ -101,7 +105,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         viewSpaceItemsByTableID[tableID] = merged
         viewStoresByTableID[tableID] = ViewStore(views: merged.map(\.config), activeViewID: resolvedActive)
         if let resolvedActive { activeViewIDByTableID[tableID] = resolvedActive } else { activeViewIDByTableID.removeValue(forKey: tableID) }
-        var state = statesByTableID[tableID] ?? TableWorkbenchState()
+        var state = statesByTableID[tableID] ?? Self.defaultWorkbenchState()
         if let resolvedActive, let activeItem = merged.first(where: { $0.id == resolvedActive }) {
             state.applyViewSpaceItem(activeItem, schema: schema)
         }
@@ -139,7 +143,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         var store = viewStore(for: tableID)
         store.setActiveView(id: viewID)
         viewStoresByTableID[tableID] = store
-        var state = statesByTableID[tableID] ?? TableWorkbenchState()
+        var state = statesByTableID[tableID] ?? Self.defaultWorkbenchState()
         state.applyViewSpaceItem(item, schema: schema)
         statesByTableID[tableID] = state
         if persist { try? saveTable(tableID: tableID) }
@@ -189,7 +193,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         try saveTable(tableID: tableID)
     }
 
-    func workbenchState(for tableID: String) -> TableWorkbenchState { statesByTableID[tableID] ?? TableWorkbenchState() }
+    func workbenchState(for tableID: String) -> TableWorkbenchState { statesByTableID[tableID] ?? Self.defaultWorkbenchState() }
     func viewStore(for tableID: String) -> ViewStore { viewStoresByTableID[tableID] ?? ViewStore() }
     func viewSpaceItems(for tableID: String) -> [ViewSpaceItem] { viewSpaceItemsByTableID[tableID] ?? [] }
     func activeViewID(for tableID: String) -> ViewID? { activeViewIDByTableID[tableID] }
@@ -214,7 +218,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
     }
 
     func updateWorkbenchState(for tableID: String, _ mutate: (inout TableWorkbenchState) -> Void) {
-        var next = statesByTableID[tableID] ?? TableWorkbenchState()
+        var next = statesByTableID[tableID] ?? Self.defaultWorkbenchState()
         mutate(&next)
         statesByTableID[tableID] = next
         stateRevision &+= 1

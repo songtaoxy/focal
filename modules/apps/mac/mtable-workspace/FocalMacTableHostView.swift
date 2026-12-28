@@ -5,6 +5,7 @@ import FocalVaultBridge
 import Foundation
 import MTableKernel
 import MTableLayout
+import MTableMacWorkbench
 import MTableSurface
 import SwiftUI
 
@@ -18,6 +19,9 @@ struct FocalMacTableHostView: NSViewRepresentable {
     var overlayRevision: UInt64 = 0
     var sheetTab: FocalMacSheetTab = .tasks
     var revisionOverride: UInt64?
+    var widthMode: TableWidthMode = .fitWindow
+    var tableStyle: TableVisualStyle = .grid
+    var activeTableID: String = FocalMTableIdentifiers.primaryTableID
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalThemePreset.defaultPreset.rawValue
 
@@ -30,13 +34,13 @@ struct FocalMacTableHostView: NSViewRepresentable {
     func makeNSView(context: Context) -> HostContainerView {
         let container = HostContainerView(surfaceView: context.coordinator.surfaceView)
         context.coordinator.attach(to: container)
-        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab)
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID)
         return container
     }
 
     func updateNSView(_ nsView: HostContainerView, context: Context) {
         context.coordinator.controller = controller
-        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab)
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID)
     }
 
     final class UIDCopyIconOverlay: NSView {
@@ -70,6 +74,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
         let rowSelectionOverlay = RowMultiSelectOverlay()
         let uidOverlay = UIDCopyIconOverlay()
         let headerReorderOverlay = HeaderColumnReorderOverlay()
+        var maxContentWidth: CGFloat?
         var onLayoutChange: (() -> Void)?
 
         init(surfaceView: MTableSurfaceView) {
@@ -84,7 +89,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            [surfaceView, rowSelectionOverlay, uidOverlay, headerReorderOverlay].forEach { $0.frame = bounds }
+            applyContentLayout()
             onLayoutChange?()
         }
     }
@@ -104,13 +109,18 @@ struct FocalMacTableHostView: NSViewRepresentable {
         var baselineOverlay: BaselineOverlayContext?
         var mode: FocalMacComplexityMode
         var sheetTab: FocalMacSheetTab = .tasks
+        var widthMode: TableWidthMode = .fitWindow
+        var tableStyle: TableVisualStyle = .grid
+        var activeTableID: String = FocalMTableIdentifiers.primaryTableID
+        var lastLaidOutWidth: CGFloat = 0
+        var isApplyingLayout = false
         var lastHandledRevealToken: UInt64 = 0
         var geometry: GridGeometryIndex
         var selection: RectangularSelection?
         var scrollX: Double = 0
         var scrollY: Double = 0
-        private var lastRevision: UInt64 = .max
-        private var lastOverlayRevision: UInt64 = .max
+        var lastRevision: UInt64 = .max
+        var lastOverlayRevision: UInt64 = .max
         var editingTarget: (rowID: RowID, columnID: ColumnID)?
         var activeFieldPopover: NSPopover?
         var activeColumnResize: ColumnResizeDragState?
@@ -119,7 +129,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
         var rowDragAnchorRow: Int?
         var rowDragMarqueeRect: CGRect?
         var customColumnWidths: [ColumnID: Double]
-        let displayOptions = GridDisplayOptions(usesSyntheticHeader: true)
+        var displayOptions: GridDisplayOptions { GridDisplayOptions(isThreeLineStyle: tableStyle == .threeLine, usesSyntheticHeader: true) }
 
         init(controller: FocalMacMTableSessionController) {
             self.controller = controller
@@ -140,32 +150,11 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         func attach(to container: HostContainerView) {
             self.container = container
-            container.onLayoutChange = { [weak self] in self?.renderFrameOnly() }
+            container.onLayoutChange = { [weak self] in self?.handleLayoutResize() }
         }
 
-        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, themePreset: FocalThemePreset = .defaultPreset, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64, sheetTab: FocalMacSheetTab = .tasks) {
-            surfaceView.applyTheme(.preset(Self.surfaceThemeID(colorScheme: colorScheme, themePreset: themePreset)))
-            guard revision != lastRevision || self.mode != mode || overlayRevision != lastOverlayRevision || self.sheetTab != sheetTab else {
-                applyPendingRevealIfNeeded()
-                renderFrameOnly()
-                return
-            }
-            lastRevision = revision
-            lastOverlayRevision = overlayRevision
-            let tabChanged = (self.sheetTab != sheetTab)
-            self.sheetTab = sheetTab
-            self.snapshot = snapshot
-            self.hierarchyContext = hierarchyContext
-            self.baselineOverlay = baselineOverlay
-            if self.mode != mode || tabChanged {
-                self.customColumnWidths = sheetTab == .contacts ? [:] : FocalMacComplexityMode.loadCustomColumnWidths(for: mode)
-                if tabChanged { scrollX = 0; scrollY = 0; selection = nil }
-            }
-            self.mode = mode
-            self.geometry = Self.makeGeometry(snapshot: snapshot, mode: mode, scale: Double(surfaceView.window?.backingScaleFactor ?? 2.0), customWidths: customColumnWidths, frozenColumnCount: sheetTab == .contacts ? 2 : mode.frozenColumnCount)
-            clampScroll()
-            pushSnapshotAndRender()
-            applyPendingRevealIfNeeded()
+        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, themePreset: FocalThemePreset = .defaultPreset, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64, sheetTab: FocalMacSheetTab = .tasks, widthMode: TableWidthMode = .fitWindow, tableStyle: TableVisualStyle = .grid, activeTableID: String = FocalMTableIdentifiers.primaryTableID) {
+            applyHostState(snapshot: snapshot, hierarchyContext: hierarchyContext, mode: mode, colorScheme: colorScheme, themePreset: themePreset, revision: revision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID)
         }
 
         private func wireSurfaceCallbacks() {

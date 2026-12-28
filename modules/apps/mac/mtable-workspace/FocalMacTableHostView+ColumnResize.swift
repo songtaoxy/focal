@@ -57,7 +57,7 @@ extension FocalMacTableHostView.Coordinator {
     func handleColumnResizeMouseUp(_ event: NSEvent) -> Bool {
         guard activeColumnResize != nil else { return false }
         activeColumnResize = nil
-        FocalMacComplexityMode.saveCustomColumnWidths(customColumnWidths, for: mode)
+        persistCustomColumnWidthsIfPrimary()
         updateResizeCursor(for: event)
         return true
     }
@@ -78,7 +78,7 @@ extension FocalMacTableHostView.Coordinator {
 
     func resetColumnWidth(for columnID: ColumnID) {
         guard customColumnWidths.removeValue(forKey: columnID) != nil else { return }
-        FocalMacComplexityMode.saveCustomColumnWidths(customColumnWidths, for: mode)
+        persistCustomColumnWidthsIfPrimary()
         rebuildGeometryAndRender()
     }
 
@@ -102,7 +102,9 @@ extension FocalMacTableHostView.Coordinator {
             snapshot: snapshot,
             mode: mode,
             scale: scale,
-            customWidths: customColumnWidths
+            customWidths: customColumnWidths,
+            frozenColumnCount: sheetTab == .contacts ? 2 : mode.frozenColumnCount,
+            fitTotalWidth: Self.fitTotalWidth(for: widthMode, viewportWidth: Double(surfaceView.bounds.width))
         )
         clampScroll()
         renderFrameOnly()

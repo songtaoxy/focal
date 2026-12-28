@@ -564,7 +564,68 @@ func runAll() async throws {
         mvCanvas.update(snapshot: mvSnap, mode: .calendar, groupByColumnID: statusColID, frozenHeader: false, palette: .preset(.baici), isLocked: false)
     }
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK)")
+    // 15. Table width modes, dynamic fitWindow resize, paper centering, threeLine style & sheet switch isolation
+    expect(FocalMacWorkbenchStateController.defaultWorkbenchState().widthMode == .fitWindow, "default workbench state widthMode must be .fitWindow")
+    let hostCoord = FocalMacTableHostView.Coordinator(controller: msSession)
+    let hostContainer = FocalMacTableHostView.HostContainerView(surfaceView: hostCoord.surfaceView)
+    hostCoord.attach(to: hostContainer)
+    let fitProj = FocalMacMTableProjectionBuilder.build(rows: dagRows, mode: .lightList, collapsedRowIDs: [], revision: 20)
+    expect(fitProj.snapshot.schema.columns.count == 6, "lightList projection must expose 6 columns")
+    hostContainer.frame = NSRect(x: 0, y: 0, width: 1397, height: 600)
+    hostContainer.layoutSubtreeIfNeeded()
+    hostCoord.apply(
+        snapshot: fitProj.snapshot, hierarchyContext: fitProj.hierarchyContext,
+        mode: .lightList, colorScheme: .light, revision: 101,
+        baselineOverlay: nil, overlayRevision: 0, sheetTab: .tasks,
+        widthMode: .fitWindow, tableStyle: .grid, activeTableID: FocalMTableIdentifiers.primaryTableID
+    )
+    expect(abs(hostCoord.geometry.contentWidth - 1397) <= 1.0, ".fitWindow at 1397pt must fill viewport width, got \(hostCoord.geometry.contentWidth)")
+    hostContainer.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+    hostContainer.layoutSubtreeIfNeeded()
+    expect(abs(hostCoord.geometry.contentWidth - 900) <= 1.0, ".fitWindow shrunk to 900pt must converge to 900pt, got \(hostCoord.geometry.contentWidth)")
+
+    hostContainer.frame = NSRect(x: 0, y: 0, width: 1397, height: 600)
+    hostCoord.apply(
+        snapshot: fitProj.snapshot, hierarchyContext: fitProj.hierarchyContext,
+        mode: .lightList, colorScheme: .light, revision: 102,
+        baselineOverlay: nil, overlayRevision: 0, sheetTab: .tasks,
+        widthMode: .a4Portrait, tableStyle: .threeLine, activeTableID: FocalMTableIdentifiers.primaryTableID
+    )
+    hostContainer.layoutSubtreeIfNeeded()
+    expect(abs(hostCoord.surfaceView.frame.width - 760) <= 0.5, ".a4Portrait surfaceView width must be 760pt, got \(hostCoord.surfaceView.frame.width)")
+    expect(abs(hostCoord.surfaceView.frame.minX - 318) <= 0.5, ".a4Portrait in 1397pt container must center at minX=318, got \(hostCoord.surfaceView.frame.minX)")
+    expect(hostCoord.displayOptions.isThreeLineStyle == true, "tableStyle == .threeLine must propagate to GridDisplayOptions.isThreeLineStyle")
+
+    hostCoord.apply(
+        snapshot: fitProj.snapshot, hierarchyContext: fitProj.hierarchyContext,
+        mode: .lightList, colorScheme: .light, revision: 103,
+        baselineOverlay: nil, overlayRevision: 0, sheetTab: .tasks,
+        widthMode: .freeWidth, tableStyle: .grid, activeTableID: FocalMTableIdentifiers.primaryTableID
+    )
+    expect(abs(hostCoord.geometry.contentWidth - 882) <= 0.5, ".freeWidth must keep static default total width 882pt, got \(hostCoord.geometry.contentWidth)")
+    expect(hostCoord.displayOptions.isThreeLineStyle == false, "tableStyle == .grid must clear GridDisplayOptions.isThreeLineStyle")
+
+    // Custom column widths must be preserved while remaining flexible columns absorb extra width, and isolated on table switch
+    let fitCustom = FocalMacTableHostView.Coordinator.resolvedColumnWidths(
+        columns: fitProj.snapshot.schema.columns,
+        customWidths: [FocalMTableColumns.title: 400],
+        fitTotalWidth: 1397
+    )
+    let titleIdx = fitProj.snapshot.schema.columns.firstIndex(where: { $0.id == FocalMTableColumns.title })!
+    expect(abs(fitCustom[titleIdx] - 400) <= 0.5, ".fitWindow must keep customized column width")
+    expect(abs(fitCustom.reduce(0, +) - 1397) <= 1.0, ".fitWindow with custom column width must still fill 1397pt")
+    hostCoord.customColumnWidths[FocalMTableColumns.title] = 400
+    hostCoord.scrollX = 40; hostCoord.scrollY = 20
+    hostCoord.apply(
+        snapshot: fitProj.snapshot, hierarchyContext: fitProj.hierarchyContext,
+        mode: .lightList, colorScheme: .light, revision: 104,
+        baselineOverlay: nil, overlayRevision: 0, sheetTab: .tasks,
+        widthMode: .fitWindow, tableStyle: .grid, activeTableID: mvSheet.id
+    )
+    expect(hostCoord.scrollX == 0 && hostCoord.scrollY == 0 && hostCoord.selection == nil, "switching activeTableID must reset scroll and selection")
+    expect(hostCoord.customColumnWidths.isEmpty, "switching to non-tasks sheet must isolate tasks customColumnWidths")
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK, width_adapt_p7=OK)")
 }
 
 await MainActor.run {
@@ -630,6 +691,18 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Workbench.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost+Support.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacPeoplePickerPopover.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerPopover.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+WidthLayout.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+Geometry.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+Interaction.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+MultiSelect.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+ColumnConfig.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+ColumnReorder.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+ColumnResize.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+FieldPopovers.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+ReferencePicker.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGraphIndexService.swift" \
   "${REPO_ROOT}/modules/apps/shared/record-form/FocalRecordFormPeoplePickerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarItemCatalog.swift" \

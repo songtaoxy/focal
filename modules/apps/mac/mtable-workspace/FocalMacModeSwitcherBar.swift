@@ -47,15 +47,10 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
-            FocalMacWorkbenchBarHost(
-                controller: controller,
-                totalRows: wbProjection.totalRows,
-                matchedRows: wbProjection.matchedRows,
-                visibleColumns: wbProjection.visibleColumns,
-                totalColumns: wbProjection.totalColumns,
-                showTabStrip: $showViewTabStrip
-            )
-            .frame(height: showViewTabStrip ? 62 : 34)
+            if !wbState.isFocusMode {
+                FocalMacWorkbenchBarHost(controller: controller, totalRows: wbProjection.totalRows, matchedRows: wbProjection.matchedRows, visibleColumns: wbProjection.visibleColumns, totalColumns: wbProjection.totalColumns, showTabStrip: $showViewTabStrip)
+                    .frame(height: showViewTabStrip ? 62 : 34)
+            }
             if isTasksSheet {
                 FocalMacBatchActionBar(controller: controller)
             }
@@ -67,7 +62,8 @@ struct FocalMacMTableWorkspacePane: View {
                     baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
                     overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
                     sheetTab: isContactsSheet ? .contacts : .tasks,
-                    revisionOverride: activeRevision
+                    revisionOverride: activeRevision,
+                    widthMode: wbState.widthMode, tableStyle: wbState.tableStyle, activeTableID: controller.activeTableID
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -81,11 +77,15 @@ struct FocalMacMTableWorkspacePane: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Divider()
-            FocalMacSheetTabFooterBar(
-                controller: controller,
-                baselineStatusNote: controller.mode == .projectEng ? baselineController.statusNote : nil
-            )
+            if !wbState.isFocusMode {
+                Divider()
+                FocalMacSheetTabFooterBar(controller: controller, baselineStatusNote: controller.mode == .projectEng ? baselineController.statusNote : nil)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if wbState.isFocusMode {
+                FocalMacFocusExitButton { controller.mutateActiveWorkbenchState { $0.isFocusMode = false } }
+            }
         }
         .task(id: controller.activeVaultRootURL) {
             baselineController.attach(vaultRootURL: controller.activeVaultRootURL)
