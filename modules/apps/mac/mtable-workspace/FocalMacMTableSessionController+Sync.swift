@@ -15,7 +15,7 @@ extension FocalMacMTableSessionController {
             syncCoordinator = nil
             activeVaultRootURL = nil
             baseRows = []
-            resetContactsState()
+            resetSheetCatalogState()
             rebuildProjection()
             return
         }
@@ -27,12 +27,14 @@ extension FocalMacMTableSessionController {
         do {
             let coord = try await FocalMacVaultCaptureBridge.shared.coordinator(for: nextURL)
             syncCoordinator = coord
+            tableStores[FocalMTableIdentifiers.primaryTableID] = await coord.store
             FocalMacVaultCaptureBridge.shared.bind(controller: self)
             let report = try await coord.ingestMarkdownChanges()
             let snap = await coord.store.snapshot
             baseRows = LegacyPackageReader.snapshotRows(snap)
             sourceRevision = snap.token.revision
-            await loadContactsStore(vaultRootURL: nextURL)
+            recordPrimarySheetState(snapshot: snap, rows: baseRows, sourceRevision: sourceRevision)
+            await loadSheetCatalog(vaultRootURL: nextURL)
             lastSyncNote = "已同步 \(baseRows.count) 条（新增 \(report.insertedCount) / 更新 \(report.updatedCount)）"
             rebuildProjection()
         } catch {
@@ -100,8 +102,9 @@ extension FocalMacMTableSessionController {
         do {
             let coord = try await FocalMacVaultCaptureBridge.shared.reopenCoordinator(for: vaultURL)
             syncCoordinator = coord
+            tableStores[FocalMTableIdentifiers.primaryTableID] = await coord.store
             await reloadFromStore(coord)
-            await loadContactsStore(vaultRootURL: vaultURL, forceReopen: true)
+            await loadSheetCatalog(vaultRootURL: vaultURL, forceReopen: true)
             lastSyncNote = note
         } catch {
             errorMessage = "重开 focal.mtable 失败：\(error.localizedDescription)"
@@ -120,9 +123,12 @@ extension FocalMacMTableSessionController {
     }
 
     func reloadFromStore(_ coord: VaultSyncCoordinator) async {
-        let snap = await coord.store.snapshot
+        let store = await coord.store
+        tableStores[FocalMTableIdentifiers.primaryTableID] = store
+        let snap = await store.snapshot
         baseRows = LegacyPackageReader.snapshotRows(snap)
         sourceRevision = snap.token.revision
+        recordPrimarySheetState(snapshot: snap, rows: baseRows, sourceRevision: sourceRevision)
         rebuildProjection()
     }
 

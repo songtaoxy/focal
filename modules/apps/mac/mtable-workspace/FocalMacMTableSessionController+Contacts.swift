@@ -8,7 +8,7 @@ import MTableKernel
 @MainActor
 extension FocalMacMTableSessionController {
     var contactsList: [(id: RowID, rawCells: [ColumnID: String?])] { contactsBaseRows }
-    var currentReturnTarget: FocalTaskReturnTarget? { returnStack.last }
+    var currentReturnTarget: FocalSheetReturnTarget? { returnStack.last }
 
     var activeContactsCount: Int {
         contactsBaseRows.filter {
@@ -17,52 +17,20 @@ extension FocalMacMTableSessionController {
     }
 
     func switchTab(_ tab: FocalMacSheetTab) {
-        guard activeTab != tab else { return }
-        activeTab = tab
-        if tab == .contacts, contactsStore == nil, activeVaultRootURL != nil {
-            Task { await ensureContactsLoaded() }
-        }
+        let targetTableID = (tab == .contacts) ? FocalMTableIdentifiers.contactsTableID : FocalMTableIdentifiers.primaryTableID
+        switchSheet(to: targetTableID)
     }
 
     func ensureContactsLoaded() async {
-        if contactsStore != nil {
-            await reloadContactsStore()
-        } else if let vaultURL = activeVaultRootURL {
-            await loadContactsStore(vaultRootURL: vaultURL)
-        }
+        _ = await ensureTableLoaded(tableID: FocalMTableIdentifiers.contactsTableID)
     }
 
     func loadContactsStore(vaultRootURL: URL, forceReopen: Bool = false) async {
-        if !forceReopen, contactsStore != nil {
-            await reloadContactsStore()
-            return
-        }
-        let pkgURL = vaultRootURL.standardizedFileURL
-            .appendingPathComponent(FocalMTableIdentifiers.packageDirectoryName, isDirectory: true)
-        do {
-            var catalog = try PackageMultiTableStore.loadCatalog(at: pkgURL)
-            var entry = catalog.entry(id: FocalMTableIdentifiers.contactsTableID)
-            if entry == nil {
-                _ = try FocalMTableSchemaBootstrap.migrateExistingPackageIfNeeded(at: pkgURL)
-                catalog = try PackageMultiTableStore.loadCatalog(at: pkgURL)
-                entry = catalog.entry(id: FocalMTableIdentifiers.contactsTableID)
-            }
-            guard let contactsEntry = entry else {
-                errorMessage = "打开 tbl_contacts 失败：focal.mtable 缺少通讯录子表"
-                return
-            }
-            let tableURL = try PackageMultiTableStore.tableURL(for: contactsEntry, in: pkgURL)
-            contactsStore = try PackageStore.open(at: tableURL)
-            await reloadContactsStore()
-        } catch {
-            errorMessage = "打开通讯录失败：\(error.localizedDescription)"
-        }
+        await loadSheetCatalog(vaultRootURL: vaultRootURL, forceReopen: forceReopen)
     }
 
     func reloadContactsStore() async {
-        guard let store = contactsStore else { return }
-        let snap = await store.snapshot
-        applyContactsSnapshot(snap, rows: LegacyPackageReader.snapshotRows(snap), sourceRevision: snap.token.revision)
+        await reloadTable(tableID: FocalMTableIdentifiers.contactsTableID)
     }
 
     func contactValue(rowID: RowID, columnID: ColumnID) -> String {
@@ -75,8 +43,7 @@ extension FocalMacMTableSessionController {
         phone: String? = nil, email: String? = nil, remark: String? = nil
     ) async -> RowID? {
         guard let trimmedName = trimmed(name) else { return nil }
-        if contactsStore == nil { await ensureContactsLoaded() }
-        guard let store = contactsStore else { return nil }
+        guard let store = await ensureTableLoaded(tableID: FocalMTableIdentifiers.contactsTableID) else { return nil }
 
         let uid = UniqueIDGenerator.shared.nextID(prefix: "PER")
         let rowID = RowID(uid)
@@ -105,8 +72,7 @@ extension FocalMacMTableSessionController {
     }
 
     func setContactCellValue(rowID: RowID, columnID: ColumnID, value: String?) async {
-        if contactsStore == nil { await ensureContactsLoaded() }
-        guard let store = contactsStore,
+        guard let store = await ensureTableLoaded(tableID: FocalMTableIdentifiers.contactsTableID),
               let existing = contactsBaseRows.first(where: { $0.id == rowID }) else { return }
         let nextValue = trimmed(value)
         guard trimmed(existing.rawCells[columnID] ?? nil) != nextValue else { return }
@@ -138,8 +104,7 @@ extension FocalMacMTableSessionController {
     }
 
     func deleteContact(rowID: RowID) async {
-        if contactsStore == nil { await ensureContactsLoaded() }
-        guard let store = contactsStore else { return }
+        guard let store = await ensureTableLoaded(tableID: FocalMTableIdentifiers.contactsTableID) else { return }
         do {
             _ = try await store.appendAndCommit(operation: .deleteRow(rowID: rowID))
             await reloadContactsStore()
@@ -151,28 +116,12 @@ extension FocalMacMTableSessionController {
     }
 
     func jumpToContact(rowID: RowID?, from sourceColumnID: ColumnID? = nil) {
-        if activeTab == .tasks, let srcRowID = selectedRowID {
-            let target = FocalTaskReturnTarget(
-                mode: mode, rowID: srcRowID, columnID: sourceColumnID ?? selectedColumnID,
-                taskTitle: rawValue(rowID: srcRowID, columnID: FocalMTableColumns.title)
-            )
-            if returnStack.last != target { returnStack.append(target) }
-        }
-        activeTab = .contacts
-        let targetRowID = rowID ?? contactsSelectedRowID ?? contactsBaseRows.first?.id
-        contactsSelectedRowID = targetRowID
-        if let targetRowID {
-            requestReveal(tab: .contacts, rowID: targetRowID, columnID: FocalMTableColumns.contactName)
-        }
-        if contactsStore == nil, activeVaultRootURL != nil {
-            Task {
-                await ensureContactsLoaded()
-                if let resolved = rowID ?? self.contactsBaseRows.first?.id, self.activeTab == .contacts {
-                    self.contactsSelectedRowID = resolved
-                    self.requestReveal(tab: .contacts, rowID: resolved, columnID: FocalMTableColumns.contactName)
-                }
-            }
-        }
+        jumpToSheet(
+            tableID: FocalMTableIdentifiers.contactsTableID,
+            rowID: rowID,
+            columnID: FocalMTableColumns.contactName,
+            fromColumnID: sourceColumnID
+        )
     }
 
     func jumpToContact(matching token: String?, from sourceColumnID: ColumnID? = nil) {
@@ -181,13 +130,7 @@ extension FocalMacMTableSessionController {
     }
 
     func returnToSourceTask() {
-        guard let target = returnStack.popLast() else { activeTab = .tasks; return }
-        activeTab = .tasks
-        if mode != target.mode { switchMode(target.mode) }
-        selectedRowID = target.rowID
-        selectedColumnID = target.columnID
-        requestReveal(tab: .tasks, rowID: target.rowID, columnID: target.columnID)
-        bumpTaskRenderRevision()
+        returnToPreviousSheet()
     }
 
     private func refreshTaskPeopleReferences(
