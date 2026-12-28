@@ -69,12 +69,10 @@ public enum FocalYAMLRowMapper {
         ("private", FocalMTableColumns.isPrivate)
     ]
 
-    static let listColumns: Set<ColumnID> = [
-        FocalMTableColumns.members,
+    static let listColumns: Set<ColumnID> = FocalMTableColumns.peopleMultiColumns.union([
         FocalMTableColumns.tags,
-        FocalMTableColumns.watchers,
         FocalMTableColumns.dependsOn
-    ]
+    ])
 
     private static let knownKeys: Set<String> = {
         var keys = Set(scalarToColumn.map(\.yamlKey))
@@ -161,7 +159,8 @@ public enum FocalYAMLRowMapper {
     /// Converts an MTable row back into a YAML dictionary, preserving unknown keys and omitting `col_source_md`.
     public static func rowToYAML(
         _ row: FocalMappedRow,
-        includeEmptyOptionals: Bool = false
+        includeEmptyOptionals: Bool = false,
+        contactRows: [(id: RowID, rawCells: [ColumnID: String?])]? = nil
     ) -> [String: String] {
         var out = row.unknownFrontmatter
 
@@ -179,7 +178,7 @@ public enum FocalYAMLRowMapper {
 
         for pair in scalarToColumn {
             let value = row.cell(pair.columnID)
-            if let formatted = normalizeToYAML(value, for: pair.columnID) {
+            if let formatted = normalizeToYAML(value, for: pair.columnID, contactRows: contactRows) {
                 out[pair.yamlKey] = formatted
             } else if includeEmptyOptionals, value != nil {
                 out[pair.yamlKey] = ""
@@ -192,7 +191,8 @@ public enum FocalYAMLRowMapper {
     /// Incrementally patches an existing YAML dictionary with mapped row fields without dropping unknown keys.
     public static func mergeIntoYAMLDictionary(
         existing: [String: String],
-        row: FocalMappedRow
+        row: FocalMappedRow,
+        contactRows: [(id: RowID, rawCells: [ColumnID: String?])]? = nil
     ) -> [String: String] {
         var merged = existing
         merged.removeValue(forKey: "parent")
@@ -200,7 +200,7 @@ public enum FocalYAMLRowMapper {
         merged.removeValue(forKey: "task")
         merged.removeValue(forKey: "clip")
 
-        let mapped = rowToYAML(row, includeEmptyOptionals: false)
+        let mapped = rowToYAML(row, includeEmptyOptionals: false, contactRows: contactRows)
         for pair in scalarToColumn {
             if let nextVal = mapped[pair.yamlKey] {
                 merged[pair.yamlKey] = nextVal

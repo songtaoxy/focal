@@ -440,7 +440,103 @@ func run() async throws {
     expect(healedVaultMove.matchedStrategy == .crossMachineSuffixFallback, "expected suffix fallback after Vault move, got \(healedVaultMove)")
     expect(healedVaultMove.pendingCorrectionPath == "tasks/sub/deep/alpha-renamed.md", "expected healed rel path after Vault move")
 
-    print("Bridge CLT verification PASSED (tables=3, views=2, columns=44, roundtrip=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop).")
+    // P2: People fields YAML human-readable round-trip & VaultSyncCoordinator write-back
+    let ownerRef = FocalContactReferenceCodec.encode(
+        FocalContactReferenceCodec.makeTarget(rowID: RowID("CNT-OWNER-001"), name: "张三")
+    )
+    let reporterRef = FocalContactReferenceCodec.encode(
+        FocalContactReferenceCodec.makeTarget(rowID: RowID("CNT-REPORTER-001"), name: "李四")
+    )
+    let reviewerRef = FocalContactReferenceCodec.encode(
+        FocalContactReferenceCodec.makeTarget(rowID: RowID("CNT-REVIEWER-001"), name: "王五")
+    )
+    let emptyFallbackRef = FocalContactReferenceCodec.encode(
+        ReferenceTarget(
+            providerID: FocalContactReferenceCodec.providerID,
+            workspaceID: FocalContactReferenceCodec.defaultWorkspaceID,
+            objectType: FocalContactReferenceCodec.objectType,
+            objectID: "CNT-EMPTY-001",
+            fallbackTitle: ""
+        )
+    )
+    let peopleRow = FocalMappedRow(
+        rowID: RowID("TSK-PEOPLE-001"),
+        rawCells: [
+            FocalMTableColumns.uid: "TSK20261228180000001-PPL1-001",
+            FocalMTableColumns.kind: "task",
+            FocalMTableColumns.title: "人员引用映射校验",
+            FocalMTableColumns.owner: ownerRef,
+            FocalMTableColumns.reporter: reporterRef,
+            FocalMTableColumns.reviewer: reviewerRef,
+            FocalMTableColumns.members: "alice, bob",
+            FocalMTableColumns.watchers: "carol, dave"
+        ]
+    )
+    let peopleYAML = FocalYAMLRowMapper.rowToYAML(peopleRow)
+    expect(peopleYAML["owner"] == "张三", "owner ReferenceTarget must export fallbackTitle, got \(peopleYAML["owner"] ?? "nil")")
+    expect(peopleYAML["reporter"] == "李四", "reporter ReferenceTarget must export fallbackTitle, got \(peopleYAML["reporter"] ?? "nil")")
+    expect(peopleYAML["reviewer"] == "王五", "reviewer ReferenceTarget must export fallbackTitle, got \(peopleYAML["reviewer"] ?? "nil")")
+    expect(peopleYAML["members"] == "[alice, bob]", "members must export YAML list, got \(peopleYAML["members"] ?? "nil")")
+    expect(peopleYAML["watchers"] == "[carol, dave]", "watchers must export YAML list, got \(peopleYAML["watchers"] ?? "nil")")
+    expect(!(peopleYAML["owner"] ?? "").contains("{"), "owner YAML must not contain JSON")
+
+    let emptyFallbackYAML = FocalYAMLRowMapper.rowToYAML(FocalMappedRow(
+        rowID: RowID("TSK-PEOPLE-002"),
+        rawCells: [FocalMTableColumns.owner: emptyFallbackRef]
+    ))
+    expect(emptyFallbackYAML["owner"] == "CNT-EMPTY-001", "empty fallbackTitle must fall back to objectID")
+
+    let resolvedContactRows: [(id: RowID, rawCells: [ColumnID: String?])] = [
+        (id: RowID("CNT-OWNER-001"), rawCells: [FocalMTableColumns.contactName: "张大三", FocalMTableColumns.contactHandle: "@zhang"])
+    ]
+    let resolvedYAML = FocalYAMLRowMapper.rowToYAML(peopleRow, contactRows: resolvedContactRows)
+    expect(resolvedYAML["owner"] == "张大三", "resolved contactRows must override stale fallbackTitle")
+
+    let plainPeopleRow = FocalYAMLRowMapper.yamlToRow([
+        "task": "Y",
+        "id": "TSK20261228180000002-PPL1-001",
+        "title": "无通讯录纯文本兼容",
+        "owner": "alice",
+        "reporter": "bob",
+        "reviewer": "carol",
+        "members": "[alice, bob]",
+        "watchers": "[dave, eve]"
+    ])
+    expect(plainPeopleRow.cell(FocalMTableColumns.owner) == "alice", "plain owner must stay compatible")
+    expect(plainPeopleRow.cell(FocalMTableColumns.reporter) == "bob", "plain reporter must stay compatible")
+    expect(plainPeopleRow.cell(FocalMTableColumns.reviewer) == "carol", "plain reviewer must stay compatible")
+    expect(plainPeopleRow.cell(FocalMTableColumns.members) == "alice, bob", "YAML list members must normalize")
+    expect(plainPeopleRow.cell(FocalMTableColumns.watchers) == "dave, eve", "YAML list watchers must normalize")
+    let plainBack = FocalYAMLRowMapper.rowToYAML(plainPeopleRow)
+    expect(plainBack["owner"] == "alice" && plainBack["members"] == "[alice, bob]", "plain people round-trip mismatch")
+
+    let peopleID = "TSK20261228180000003-PPL1-001"
+    let peopleMDURL = syncVaultMoved.appendingPathComponent("tasks/people-sync.md")
+    try Data("---\ntask: Y\nid: \(peopleID)\ntitle: 人员写回测试\nowner: old_owner\n---\n\nPeople body\n".utf8).write(to: peopleMDURL)
+    let peopleIngest = try await movedCoord.ingestMarkdown(at: peopleMDURL)
+    if case .inserted = peopleIngest {} else { expect(false, "expected people-sync.md inserted, got \(peopleIngest)") }
+    let peopleWrite = try await movedCoord.applyMTableEdit(
+        rowID: RowID(peopleID),
+        updates: [
+            FocalMTableColumns.owner: ownerRef,
+            FocalMTableColumns.reporter: reporterRef,
+            FocalMTableColumns.reviewer: reviewerRef,
+            FocalMTableColumns.members: "alice, bob",
+            FocalMTableColumns.watchers: "carol, dave"
+        ]
+    )
+    if case .written = peopleWrite {} else { expect(false, "expected people write-back .written, got \(peopleWrite)") }
+    let peopleMDText = try String(contentsOf: peopleMDURL, encoding: .utf8)
+    expect(peopleMDText.contains("owner: 张三"), "write-back missing owner: 张三\n\(peopleMDText)")
+    expect(peopleMDText.contains("reporter: 李四"), "write-back missing reporter: 李四\n\(peopleMDText)")
+    expect(peopleMDText.contains("reviewer: 王五"), "write-back missing reviewer: 王五\n\(peopleMDText)")
+    expect(peopleMDText.contains("members: \"[alice, bob]\""), "write-back missing members\n\(peopleMDText)")
+    expect(peopleMDText.contains("watchers: \"[carol, dave]\""), "write-back missing watchers\n\(peopleMDText)")
+    expect(!peopleMDText.contains("tbl_contacts") && !peopleMDText.contains("objectID"), "write-back must not leak ReferenceTarget JSON\n\(peopleMDText)")
+    let peopleEcho = try await movedCoord.ingestMarkdown(at: peopleMDURL)
+    if case .skippedUnchangedYAML = peopleEcho {} else { expect(false, "people write-back echo not suppressed: \(peopleEcho)") }
+
+    print("Bridge CLT verification PASSED (tables=4, views=2, columns=44, roundtrip=OK, people-yaml=OK, path=4-step, migration=idempotent, sync=1000-iter-zero-loop).")
 }
 
 final class TestOutcome: @unchecked Sendable {
