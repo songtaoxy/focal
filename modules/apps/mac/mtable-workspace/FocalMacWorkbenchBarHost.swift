@@ -64,6 +64,7 @@ struct FocalMacWorkbenchBarHost: NSViewRepresentable {
         var controller: FocalMacMTableSessionController
         var showTabStripBinding: Binding<Bool>
         weak var barView: WorkspaceWorkbenchBarView?
+        weak var hostWindowOverride: NSWindow?
         var currentPalette: SurfacePalette = .preset(.baici)
         private var lastTableID: String = ""
 
@@ -73,7 +74,27 @@ struct FocalMacWorkbenchBarHost: NSViewRepresentable {
         }
 
         var activeTableID: String { controller.activeTableID }
-        var hostWindow: NSWindow? { barView?.window }
+        var hostWindow: NSWindow? {
+            hostWindowOverride
+                ?? barView?.window
+                ?? NSApp.keyWindow
+                ?? NSApp.mainWindow
+                ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })
+        }
+
+        func syncThemePalette(colorScheme: ColorScheme, themePreset: FocalThemePreset) {
+            currentPalette = SurfacePalette.preset(
+                FocalMacTableHostView.Coordinator.surfaceThemeID(colorScheme: colorScheme, themePreset: themePreset)
+            )
+        }
+
+        func popUpMenu(_ menu: NSMenu, anchor: NSView?) {
+            if let anchor, anchor.window != nil {
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+            } else {
+                menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            }
+        }
 
         func bind(bar: WorkspaceWorkbenchBarView) {
             self.barView = bar
