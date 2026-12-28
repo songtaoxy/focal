@@ -81,7 +81,7 @@ extension FocalMacTableHostView.Coordinator {
         let viewport = GridRect(x: scrollX, y: scrollY, width: w, height: h)
         let firstColW = geometry.columns.count > 0 ? geometry.columns.size(at: 0) : 0
         let widthResult = ViewportWidthSolver.solve(
-            mode: .modeA, viewportWidth: w, bodyWidth: geometry.contentWidth,
+            mode: .modeA, viewportWidth: w, bodyWidth: w,
             idealWidth: geometry.contentWidth, firstColumnWidth: firstColW, scrollOffsetX: scrollX
         )
         surfaceView.renderFrame(geometry: geometry, viewportRect: viewport, widthResult: widthResult)
@@ -114,11 +114,14 @@ extension FocalMacTableHostView.Coordinator {
         mode: FocalMacComplexityMode,
         scale: Double,
         customWidths: [ColumnID: Double] = [:],
-        frozenColumnCount: Int? = nil
+        frozenColumnCount: Int? = nil,
+        fitTotalWidth: Double? = nil
     ) -> GridGeometryIndex {
-        let colSizes = snapshot.schema.columns.map {
-            FocalMacComplexityMode.resolvedWidth(for: $0.id, customWidths: customWidths)
-        }
+        let colSizes = Self.resolvedColumnWidths(
+            columns: snapshot.schema.columns,
+            customWidths: customWidths,
+            fitTotalWidth: fitTotalWidth
+        )
         let rowSizes = [headerHeight] + Array(repeating: rowHeight, count: snapshot.rowCount)
         return GridGeometryIndex(
             rows: PrefixSumAxis(sizes: rowSizes),

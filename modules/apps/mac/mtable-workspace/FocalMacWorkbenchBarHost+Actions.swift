@@ -88,6 +88,7 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         let items = controller.workbenchController.viewSpaceItems(for: tid)
         let customItems = items.filter { !$0.metadata.isBuiltin }
         let activeViewID = controller.workbenchController.activeViewID(for: tid)
+        let currentState = controller.activeWorkbenchState(for: tid)
 
         var uuidToViewID: [UUID: ViewID] = [:]
         var savedViews: [TableSavedView] = []
@@ -96,7 +97,7 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             let uuid = UUID()
             uuidToViewID[uuid] = item.id
             if item.id == activeViewID { activeUUID = uuid }
-            savedViews.append(makeSavedView(uuid: uuid, from: item, schema: schema))
+            savedViews.append(makeSavedView(uuid: uuid, from: item, schema: schema, tableStyle: currentState.tableStyle, widthMode: currentState.widthMode))
         }
         let vc = TableViewsManagerSheetController(
             views: savedViews,
@@ -114,14 +115,15 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             },
             onCreateView: { [weak self] name in
                 let uuid = UUID()
+                let liveState = self?.controller.activeWorkbenchState(for: tid) ?? currentState
                 if let created = self?.controller.saveCustomViewFromCurrentState(tableID: tid, name: name) {
                     uuidToViewID[uuid] = created.id
-                    return Self.makeSavedView(uuid: uuid, from: created, schema: schema)
+                    return Self.makeSavedView(uuid: uuid, from: created, schema: schema, tableStyle: liveState.tableStyle, widthMode: liveState.widthMode)
                 }
                 return TableSavedView(
                     id: uuid, name: name, searchQuery: "", filterRules: [],
                     hiddenColumnIDs: [], groupByColumnID: nil, sortColumnID: nil,
-                    sortAscending: true, columnSummaries: [:], tableStyle: .grid, widthMode: .freeWidth
+                    sortAscending: true, columnSummaries: [:], tableStyle: liveState.tableStyle, widthMode: liveState.widthMode
                 )
             },
             onDeleteView: { [weak self] uuid in
@@ -132,11 +134,17 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         presentSheet(vc, title: "视图管理", on: window)
     }
 
-    private func makeSavedView(uuid: UUID, from item: ViewSpaceItem, schema: TableSchema) -> TableSavedView {
-        Self.makeSavedView(uuid: uuid, from: item, schema: schema)
+    private func makeSavedView(
+        uuid: UUID, from item: ViewSpaceItem, schema: TableSchema,
+        tableStyle: TableVisualStyle = .grid, widthMode: TableWidthMode = .fitWindow
+    ) -> TableSavedView {
+        Self.makeSavedView(uuid: uuid, from: item, schema: schema, tableStyle: tableStyle, widthMode: widthMode)
     }
 
-    private static func makeSavedView(uuid: UUID, from item: ViewSpaceItem, schema: TableSchema) -> TableSavedView {
+    private static func makeSavedView(
+        uuid: UUID, from item: ViewSpaceItem, schema: TableSchema,
+        tableStyle: TableVisualStyle = .grid, widthMode: TableWidthMode = .fitWindow
+    ) -> TableSavedView {
         let visibleSet = Set(item.config.visibleColumnIDs)
         let hiddenIDs = visibleSet.isEmpty ? Set<ColumnID>() : Set(schema.columns.map(\.id)).subtracting(visibleSet)
         return TableSavedView(
@@ -150,8 +158,8 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             sortColumnID: item.config.sorts.first?.columnID,
             sortAscending: item.config.sorts.first?.direction != .descending,
             columnSummaries: [:],
-            tableStyle: .grid,
-            widthMode: .freeWidth,
+            tableStyle: tableStyle,
+            widthMode: widthMode,
             multiSorts: item.config.sorts,
             businessType: item.businessType,
             isDefault: item.isDefault,
