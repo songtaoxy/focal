@@ -32,9 +32,9 @@ struct iOSFocusTaskListSection: View {
                 }
             }
 
-            let visibleGroups = mtableSession.visibleGroups(includePrivate: coordinator.includePrivate)
+            let visibleGroups = mtableSession.visibleGroups(includePrivate: coordinator.includePrivate, analyticsFilter: coordinator.activeAnalyticsFilter, fallbackReferenceDate: coordinator.analyticsReport?.referenceDate)
             if mtableSession.isReady && !mtableSession.allRows.isEmpty {
-                mtableSummaryBar
+                mtableSummaryBar(summary: coordinator.activeAnalyticsFilter == nil ? mtableSession.summary : iOSFocalMTableSession.computeMetrics(for: visibleGroups.flatMap(\.items)))
                 if visibleGroups.isEmpty {
                     SurfaceCard(tier: .tier1, padding: 18) {
                         Text("当前筛选条件下暂无可见任务。").font(FocalTypography.body).foregroundStyle(FocalColorPalette.secondaryText.color)
@@ -69,15 +69,15 @@ struct iOSFocusTaskListSection: View {
         }
     }
 
-    private var mtableSummaryBar: some View {
+    private func mtableSummaryBar(summary: iOSFocalProgressSummary) -> some View {
         SurfaceCard(tier: .tier1, padding: 14) {
             LeafRollupBar(
-                estimatedMinutes: mtableSession.summary.estimatedMinutes,
-                actualMinutes: mtableSession.summary.actualMinutes,
-                completedCount: mtableSession.summary.doneCount,
-                totalCount: mtableSession.summary.totalCount,
+                estimatedMinutes: summary.estimatedMinutes,
+                actualMinutes: summary.actualMinutes,
+                completedCount: summary.doneCount,
+                totalCount: summary.totalCount,
                 label: "专注汇总",
-                weightedProgressPercent: mtableSession.summary.weightedProgressPercent
+                weightedProgressPercent: summary.weightedProgressPercent
             )
         }
     }
@@ -184,7 +184,11 @@ struct iOSFocusTaskListSection: View {
         }
         let allTasks = coordinator.snapshot?.tasks ?? []
         iOSProjectTreeSection(coordinator: coordinator, nodes: coordinator.projectHierarchy(for: allTasks))
-        let tasks = coordinator.filteredTasksBySelectedProject(allTasks)
+        let projectTasks = coordinator.filteredTasksBySelectedProject(allTasks)
+        let tasks: [TaskNode] = coordinator.activeAnalyticsFilter.map { filter in
+            let parentIDs = Set(allTasks.compactMap(\.parentAnchorID))
+            return projectTasks.filter { filter.matches(task: $0, isLeaf: !parentIDs.contains($0.anchorID), fallbackReferenceDate: coordinator.analyticsReport?.referenceDate) }
+        } ?? projectTasks
         if tasks.isEmpty {
             SurfaceCard(tier: .tier1, padding: 18) {
                 Text("当前视图暂无任务。").font(FocalTypography.body).foregroundStyle(FocalColorPalette.secondaryText.color)
