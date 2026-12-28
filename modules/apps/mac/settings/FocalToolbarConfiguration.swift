@@ -2,86 +2,6 @@
 import Combine
 import Foundation
 
-/// Strongly-typed identifiers for every customizable item in Focal's main macOS toolbar.
-enum FocalToolbarItemID: String, CaseIterable, Codable, Identifiable, Sendable {
-    case modeSwitcher
-    case baseline
-    case quickTodo
-    case newTask
-    case syncMarkdown
-    case undo
-    case redo
-    case reindex
-    case workspaceStatus
-    case settings
-    case inspector
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .modeSwitcher: return "模式切换"
-        case .baseline: return "基线对比"
-        case .quickTodo: return "轻量待办"
-        case .newTask: return "新建任务"
-        case .syncMarkdown: return "同步 .md"
-        case .undo: return "撤销"
-        case .redo: return "重做"
-        case .reindex: return "刷新索引"
-        case .workspaceStatus: return "工作区状态"
-        case .settings: return "设置"
-        case .inspector: return "记录详情"
-        }
-    }
-
-    var iconName: String {
-        switch self {
-        case .modeSwitcher: return "checklist"
-        case .baseline: return "clock.arrow.circlepath"
-        case .quickTodo: return "plus.circle"
-        case .newTask: return "plus"
-        case .syncMarkdown: return "arrow.triangle.2.circlepath"
-        case .undo: return "arrow.uturn.backward"
-        case .redo: return "arrow.uturn.forward"
-        case .reindex: return "arrow.clockwise"
-        case .workspaceStatus: return "folder.badge.plus"
-        case .settings: return "gearshape"
-        case .inspector: return "sidebar.right"
-        }
-    }
-
-    var helpText: String {
-        switch self {
-        case .modeSwitcher: return "切换轻量清单 / 项目工程视图模式"
-        case .baseline: return "创建、对比或安全回滚里程碑基线（项目工程模式）"
-        case .quickTodo: return "新建仅写入 focal.mtable 的轻量待办"
-        case .newTask: return "新建单任务 .md 文件到 inbox/ 或指定项目目录 (⌘N)"
-        case .syncMarkdown: return "重新双向同步工作区 .md 文件与 focal.mtable"
-        case .undo: return "撤销上一字节级编辑"
-        case .redo: return "重做字节级编辑"
-        case .reindex: return "重新扫描工作区文件索引"
-        case .workspaceStatus: return "查看视图配置状态或初始化工作区目录"
-        case .settings: return "打开 Focal 设置 (⌘,)"
-        case .inspector: return "展开或收起右侧记录详情检查器"
-        }
-    }
-
-    var isDefaultVisible: Bool { true }
-
-    var isCompactVisible: Bool {
-        switch self {
-        case .modeSwitcher, .newTask, .syncMarkdown, .settings, .inspector: return true
-        default: return false
-        }
-    }
-
-    /// Locked items cannot be hidden so users can never strand themselves without key entry points.
-    var isLockedVisible: Bool { self == .settings }
-
-    /// Default rightmost anchor item stays aligned to the trailing edge unless explicitly moved.
-    var isDefaultRightmost: Bool { self == .inspector }
-}
-
 /// Persisted ordering and visibility configuration with cross-version self-healing normalization.
 struct FocalToolbarConfiguration: Codable, Equatable, Sendable {
     var orderedItemIDs: [FocalToolbarItemID]
@@ -139,12 +59,17 @@ struct FocalToolbarConfiguration: Codable, Equatable, Sendable {
             result.append(item)
         }
 
-        let missingRegular = FocalToolbarItemID.allCases.filter { !$0.isDefaultRightmost && !seen.contains($0) }
+        let missingRegular = FocalToolbarItemID.allCases.filter { !$0.isDefaultRightmost && !$0.isFixedPenultimate && !seen.contains($0) }
+        let missingPenultimate = FocalToolbarItemID.allCases.filter { $0.isFixedPenultimate && !seen.contains($0) }
         let missingRightmost = FocalToolbarItemID.allCases.filter { $0.isDefaultRightmost && !seen.contains($0) }
 
         if !missingRegular.isEmpty {
-            let insertionIndex = result.firstIndex(where: { $0.isDefaultRightmost }) ?? result.count
+            let insertionIndex = result.firstIndex(where: { $0.isFixedPenultimate || $0.isDefaultRightmost }) ?? result.count
             result.insert(contentsOf: missingRegular, at: insertionIndex)
+        }
+        if !missingPenultimate.isEmpty {
+            let insertionIndex = result.firstIndex(where: { $0.isDefaultRightmost }) ?? result.count
+            result.insert(contentsOf: missingPenultimate, at: insertionIndex)
         }
         result.append(contentsOf: missingRightmost)
 

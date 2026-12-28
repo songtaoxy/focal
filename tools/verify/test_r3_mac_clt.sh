@@ -351,8 +351,11 @@ func runAll() async throws {
     let defaultCfg = FocalToolbarConfiguration.defaultConfiguration
     expect(defaultCfg.orderedItemIDs.count == FocalToolbarItemID.allCases.count, "default toolbar must include all items")
     expect(FocalToolbarItemID.settings.isLockedVisible == true, "settings must be locked visible")
+    expect(FocalToolbarItemID.more.isLockedVisible == true && FocalToolbarItemID.more.isFixedPenultimate == true, "more must be locked visible and fixed penultimate")
+    expect(FocalToolbarCategory.allCases.count == 5, "toolbar must define 5 categories")
     expect(FocalToolbarItemID.inspector.isDefaultRightmost == true, "inspector must default rightmost")
     expect(defaultCfg.orderedItemIDs.last == .inspector, "inspector must start at rightmost position")
+    expect(defaultCfg.orderedItemIDs.dropLast().last == .more, "more must start at penultimate position")
 
     // Cross-version self-healing: drops unknown IDs, deduplicates, inserts new regular items before inspector, forces settings visible
     let healed = FocalToolbarConfiguration.normalizeItems(
@@ -372,7 +375,12 @@ func runAll() async throws {
 
     let tbStore = FocalToolbarStore(defaults: tbDefaults, storageKey: "toolbar.test")
     tbStore.setVisible(false, for: .settings)
-    expect(tbStore.isVisible(.settings) == true, "store must refuse hiding locked settings item")
+    tbStore.setVisible(false, for: .more)
+    expect(tbStore.isVisible(.settings) == true && tbStore.isVisible(.more) == true, "store must refuse hiding locked settings and more items")
+    let expStore = FocalToolbarMoreExpansionStore(defaults: tbDefaults, storageKey: "toolbar.more.exp")
+    expStore.setExpanded(false, for: .dataStats)
+    let reloadedExp = FocalToolbarMoreExpansionStore(defaults: tbDefaults, storageKey: "toolbar.more.exp")
+    expect(!reloadedExp.isExpanded(.dataStats) && reloadedExp.isExpanded(.searchFilter), "category expansion state must persist")
     tbStore.setVisible(false, for: .undo)
     tbStore.moveToFront(.syncMarkdown)
     expect(tbStore.orderedItems.first == .syncMarkdown, "moveToFront must move syncMarkdown to index 0")
@@ -679,6 +687,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGraphIndexService.swift" \
   "${REPO_ROOT}/modules/apps/shared/record-form/FocalRecordFormPeoplePickerView.swift" \
+  "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarCatalog.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalSourceDrawerView.swift" \

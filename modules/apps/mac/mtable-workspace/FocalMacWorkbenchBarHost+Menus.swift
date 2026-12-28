@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 /// Popover menus, export helpers, and column/view prompts for `FocalMacWorkbenchBarHost`.
 @MainActor
 extension FocalMacWorkbenchBarHost.Coordinator {
-    func showViewsMenu(anchor: NSView) {
+    func showViewsMenu(anchor: NSView? = nil) {
         let tid = activeTableID
         controller.ensureWorkbenchLoaded(for: tid)
         let items = controller.workbenchController.viewSpaceItems(for: tid)
@@ -26,10 +26,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         menu.addItem(.separator())
         addMenuItem(to: menu, title: "保存为新视图…") { [weak self] in self?.promptCreateView() }
         addMenuItem(to: menu, title: "管理视图…") { [weak self] in self?.openViewsManagerSheet() }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showGroupMenu(anchor: NSView) {
+    func showGroupMenu(anchor: NSView? = nil) {
         let tid = activeTableID
         let schema = controller.currentTableSchema(for: tid)
         let current = controller.activeWorkbenchState(for: tid).groupByColumnID
@@ -43,10 +43,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
                 self?.controller.mutateActiveWorkbenchState { $0.groupByColumnID = col.id; $0.collapsedGroupKeys.removeAll() }
             }
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showSummaryMenu(anchor: NSView) {
+    func showSummaryMenu(anchor: NSView? = nil) {
         let tid = activeTableID
         let schema = controller.currentTableSchema(for: tid)
         let state = controller.activeWorkbenchState(for: tid)
@@ -63,10 +63,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             item.submenu = sub
             menu.addItem(item)
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showStatusMenu(anchor: NSView) {
+    func showStatusMenu(anchor: NSView? = nil) {
         let tid = activeTableID
         let schema = controller.currentTableSchema(for: tid)
         let state = controller.activeWorkbenchState(for: tid)
@@ -80,10 +80,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         addMenuItem(to: menu, title: "清除全部筛选、排序与分组") { [weak self] in
             self?.controller.clearActiveWorkbenchQuery()
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showStyleMenu(anchor: NSView) {
+    func showStyleMenu(anchor: NSView? = nil) {
         let cur = controller.activeWorkbenchState(for: activeTableID).tableStyle
         let menu = NSMenu(title: "表格风格")
         for style in TableVisualStyle.allCases {
@@ -91,10 +91,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
                 self?.controller.mutateActiveWorkbenchState { $0.tableStyle = style }
             }
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showWidthMenu(anchor: NSView) {
+    func showWidthMenu(anchor: NSView? = nil) {
         let cur = controller.activeWorkbenchState(for: activeTableID).widthMode
         let menu = NSMenu(title: "列宽模式")
         for mode in TableWidthMode.allCases {
@@ -102,10 +102,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
                 self?.controller.mutateActiveWorkbenchState { $0.widthMode = mode }
             }
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showExportMenu(anchor: NSView) {
+    func showExportMenu(anchor: NSView? = nil) {
         let tid = activeTableID
         let menu = NSMenu(title: "导出")
         addMenuItem(to: menu, title: "导出 CSV…") { [weak self] in self?.exportDelimited(tableID: tid, delimiter: ",", ext: "csv") }
@@ -117,10 +117,10 @@ extension FocalMacWorkbenchBarHost.Coordinator {
             NSPasteboard.general.setString(text, forType: .string)
             self.controller.lastSyncNote = "已复制 TSV 到剪贴板"
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
-    func showMoreMenu(anchor: NSView) {
+    func showMoreMenu(anchor: NSView? = nil) {
         let tid = activeTableID
         let menu = NSMenu(title: "更多操作")
         addMenuItem(to: menu, title: "新增字段…") { [weak self] in self?.promptAddColumn() }
@@ -129,7 +129,7 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         menu.addItem(.separator())
         addMenuItem(to: menu, title: "删除自定义字段…") { [weak self] in self?.promptDeleteColumn(tableID: tid) }
         addMenuItem(to: menu, title: "清除查询状态") { [weak self] in self?.controller.clearActiveWorkbenchQuery() }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 2), in: anchor)
+        popUpMenu(menu, anchor: anchor)
     }
 
     func promptCreateView() {
@@ -182,7 +182,7 @@ extension FocalMacWorkbenchBarHost.Coordinator {
         }
     }
 
-    private func promptDeleteColumn(tableID: String) {
+    func promptDeleteColumn(tableID: String) {
         let cols = controller.currentTableSchema(for: tableID).columns.filter { !$0.isPrimary && !$0.isReadOnly }
         guard !cols.isEmpty else { controller.errorMessage = "没有可删除的自定义字段"; return }
         let alert = NSAlert()

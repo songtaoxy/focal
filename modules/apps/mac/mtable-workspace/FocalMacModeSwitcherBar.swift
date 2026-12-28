@@ -5,13 +5,12 @@ import MTableSurface
 import MTableWorkbench
 import SwiftUI
 
-/// Composite desktop MTable workspace pane connecting the main top toolbar to
-/// a single controlled domain workbench bar (`apple-native-design` <=1 row) and
-/// the virtualized `MTableSurfaceView`, plus dismissible error banners and footer.
+/// Composite desktop MTable workspace pane connecting the single top toolbar
+/// directly to the virtualized `MTableSurfaceView` / multi-view canvas (zero intermediate
+/// workbench bar), plus dismissible error banners, conditional batch bar, and footer.
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
     @ObservedObject var baselineController: FocalMacBaselineController
-    @State private var showViewTabStrip = false
 
     var body: some View {
         let projected = baselineController.buildFilteredProjection(
@@ -47,15 +46,6 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
-            FocalMacWorkbenchBarHost(
-                controller: controller,
-                totalRows: wbProjection.totalRows,
-                matchedRows: wbProjection.matchedRows,
-                visibleColumns: wbProjection.visibleColumns,
-                totalColumns: wbProjection.totalColumns,
-                showTabStrip: $showViewTabStrip
-            )
-            .frame(height: showViewTabStrip ? 62 : 34)
             if isTasksSheet {
                 FocalMacBatchActionBar(controller: controller)
             }
