@@ -14,6 +14,7 @@ private enum FocalSettingsGroup: String, CaseIterable, Identifiable {
 
 private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case toolbar
     case vaultDirectories
     case vaultFilter
     case desktopClip
@@ -25,7 +26,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
 
     var group: FocalSettingsGroup {
         switch self {
-        case .general: return .system
+        case .general, .toolbar: return .system
         case .vaultDirectories, .vaultFilter: return .vault
         case .desktopClip, .sourceEditor: return .capture
         case .aiModels, .donutPanel: return .intelligence
@@ -35,6 +36,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "通用与启动"
+        case .toolbar: return "工具栏"
         case .vaultDirectories: return "库与目录"
         case .vaultFilter: return "排除与正则"
         case .desktopClip: return "桌面剪藏"
@@ -47,6 +49,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: return "gearshape.fill"
+        case .toolbar: return "menubar.rectangle"
         case .vaultDirectories: return "externaldrive.fill.badge.plus"
         case .vaultFilter: return "line.3.horizontal.decrease.circle.fill"
         case .desktopClip: return "doc.on.clipboard.fill"
@@ -59,6 +62,7 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .general: return .blue
+        case .toolbar: return Color(red: 0.35, green: 0.42, blue: 0.54)
         case .vaultDirectories: return .teal
         case .vaultFilter: return .orange
         case .desktopClip: return .indigo
@@ -72,33 +76,20 @@ private enum FocalSettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general:
             return ["general", "appearance", "theme", "preset", "bingwu", "launch", "login", "startup", "boot", "外观", "主题", "预设", "冰雾", "开机", "自启", "启动", "通用", "登录项"]
+        case .toolbar:
+            return ["toolbar", "topbar", "order", "sort", "drag", "visibility", "hide", "show", "compact", "preset", "reset", "customize", "actions", "inspector", "settings", "工具栏", "顶栏", "排序", "拖拽", "显隐", "隐藏", "显示", "精简", "预设", "恢复默认", "自定义", "操作", "检查器", "设置"]
         case .vaultDirectories:
-            return [
-                "vault", "space", "library", "folder", "mount", "directory", "bookmark", "reauthorize",
-                "primary", "alias", "finder", "icloud", "库", "目录", "挂载", "书签", "重授权", "主写入", "别名", "剪藏目录",
-            ]
+            return ["vault", "space", "library", "folder", "mount", "directory", "bookmark", "reauthorize", "primary", "alias", "finder", "icloud", "库", "目录", "挂载", "书签", "重授权", "主写入", "别名", "剪藏目录"]
         case .vaultFilter:
-            return [
-                "filter", "ignore", "exclude", "regex", "pattern", "hidden", "inherit", "extend", "override",
-                "preview", "rescan", "过滤", "排除", "忽略", "正则", "隐藏", "继承", "追加", "覆盖", "试算", "重扫",
-            ]
+            return ["filter", "ignore", "exclude", "regex", "pattern", "hidden", "inherit", "extend", "override", "preview", "rescan", "过滤", "排除", "忽略", "正则", "隐藏", "继承", "追加", "覆盖", "试算", "重扫"]
         case .desktopClip:
-            return [
-                "clip", "desktop", "markdown", "hotkey", "selection", "popover", "accessibility",
-                "folder", "tags", "inbox", "剪藏", "划词", "气泡", "快捷键", "目录", "标签", "收件箱", "辅助功能",
-            ]
+            return ["clip", "desktop", "markdown", "hotkey", "selection", "popover", "accessibility", "folder", "tags", "inbox", "剪藏", "划词", "气泡", "快捷键", "目录", "标签", "收件箱", "辅助功能"]
         case .sourceEditor:
             return ["source", "markdown", "md", "vellum", "vellumlite", "obsidian", "prism", "cursor", "external", "editor", "yaml", "原文", "外部工具", "编辑器", "默认应用", "三模"]
         case .aiModels:
-            return [
-                "ai", "llm", "model", "donut", "deepseek", "openai", "anthropic", "gemini", "ollama", "mlx",
-                "api", "key", "slot", "skill", "privacy", "模型", "助手", "密钥", "槽位", "技能", "隐私",
-            ]
+            return ["ai", "llm", "model", "donut", "deepseek", "openai", "anthropic", "gemini", "ollama", "mlx", "api", "key", "slot", "skill", "privacy", "模型", "助手", "密钥", "槽位", "技能", "隐私"]
         case .donutPanel:
-            return [
-                "donut", "panel", "floating", "window", "size", "resize", "default", "preset", "percent", "ratio",
-                "double", "click", "甜圈", "悬浮", "面板", "窗口", "尺寸", "缩放", "默认", "预设", "快捷尺寸", "百分比", "屏幕比例", "双击",
-            ]
+            return ["donut", "panel", "floating", "window", "size", "resize", "default", "preset", "percent", "ratio", "double", "click", "甜圈", "悬浮", "面板", "窗口", "尺寸", "缩放", "默认", "预设", "快捷尺寸", "百分比", "屏幕比例", "双击"]
         }
     }
 
@@ -203,6 +194,8 @@ struct FocalMacSettingsView: View {
         switch selection ?? .vaultDirectories {
         case .general:
             generalPane
+        case .toolbar:
+            FocalToolbarSettingsPane(store: .shared)
         case .vaultDirectories:
             VaultDirectoriesSettingsPane(coordinator: coordinator)
         case .vaultFilter:

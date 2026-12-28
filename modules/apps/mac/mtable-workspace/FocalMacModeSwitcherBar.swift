@@ -3,11 +3,12 @@ import FocalDesign
 import MTableWorkbench
 import SwiftUI
 
-/// Composite desktop MTable workspace pane combining mode switcher capsule,
-/// virtualized `MTableSurfaceView` host, and weighted progress rollup footer.
+/// Composite desktop MTable workspace pane connecting the main top toolbar directly
+/// to the virtualized `MTableSurfaceView` header (zero persistent intermediate bars),
+/// showing only dismissible error banners and hosting the rollup/sync footer.
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
-    @StateObject private var baselineController = FocalMacBaselineController()
+    @ObservedObject var baselineController: FocalMacBaselineController
 
     var body: some View {
         let projected = baselineController.buildFilteredProjection(
@@ -15,17 +16,10 @@ struct FocalMacMTableWorkspacePane: View {
             hierarchyContext: controller.hierarchyContext
         )
         VStack(spacing: 0) {
-            FocalMacModeSwitcherBar(controller: controller, baselineController: baselineController)
-            Divider()
             if let error = controller.errorMessage ?? baselineController.errorMessage {
-                statusBanner(text: error, isError: true) {
+                errorBanner(text: error) {
                     controller.dismissError()
                     baselineController.dismissError()
-                }
-                Divider()
-            } else if let note = baselineController.statusNote, controller.mode == .projectEng {
-                statusBanner(text: note, isError: false) {
-                    baselineController.dismissStatus()
                 }
                 Divider()
             }
@@ -38,7 +32,10 @@ struct FocalMacMTableWorkspacePane: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            FocalMacRollupFooterBar(controller: controller)
+            FocalMacRollupFooterBar(
+                controller: controller,
+                baselineStatusNote: controller.mode == .projectEng ? baselineController.statusNote : nil
+            )
         }
         .task(id: controller.activeVaultRootURL) {
             baselineController.attach(vaultRootURL: controller.activeVaultRootURL)
@@ -64,42 +61,66 @@ struct FocalMacMTableWorkspacePane: View {
         }
     }
 
-    private func statusBanner(text: String, isError: Bool, onDismiss: @escaping () -> Void) -> some View {
+    private func errorBanner(text: String, onDismiss: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(isError ? FocalColorPalette.statusBlocked.color : FocalColorPalette.accent.color)
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(FocalColorPalette.statusBlocked.color)
             Text(text).font(FocalTypography.caption).lineLimit(1)
             Spacer()
             Button("关闭", action: onDismiss).buttonStyle(.plain).font(FocalTypography.caption)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background((isError ? FocalColorPalette.statusBlocked.color : FocalColorPalette.accent.color).opacity(0.10))
+        .background(FocalColorPalette.statusBlocked.color.opacity(0.10))
     }
 }
 
-/// Top mode capsule bar toggling `lightList` / `projectEng`, quick todo creation, and `.md` resync.
-struct FocalMacModeSwitcherBar: View {
+/// Compact capsule toggle switching between `lightList` and `projectEng` inside the main toolbar.
+struct FocalMacModeSwitcherCapsule: View {
     @ObservedObject var controller: FocalMacMTableSessionController
-    @ObservedObject var baselineController: FocalMacBaselineController
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isQuickAddOpen = false
-    @State private var quickTodoTitle = ""
 
     var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 3) {
-                ForEach(FocalMacComplexityMode.allCases) { item in
-                    modeCapsule(item)
-                }
+        HStack(spacing: 2) {
+            ForEach(FocalMacComplexityMode.allCases) { item in
+                modeCapsule(item)
             }
-            .padding(3)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
-            )
+        }
+        .padding(2)
+        .background(
+            Capsule(style: .continuous)
+                .fill(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
+        )
+        .help("切换轻量清单 / 项目工程视图模式")
+    }
 
-            if controller.mode == .projectEng {
+    private func modeCapsule(_ item: FocalMacComplexityMode) -> some View {
+        let isActive = (controller.mode == item)
+        return Button {
+            controller.switchMode(item)
+        } label: {
+            Label(item.title, systemImage: item.iconName)
+                .font(isActive ? FocalTypography.caption.weight(.semibold) : FocalTypography.caption)
+                .foregroundStyle(isActive ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(isActive ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.22 : 0.13) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Compact baseline comparison and safe-rollback control hosted in the main toolbar (`projectEng` only).
+struct FocalMacBaselineToolbarControl: View {
+    @ObservedObject var controller: FocalMacMTableSessionController
+    @ObservedObject var baselineController: FocalMacBaselineController
+
+    var body: some View {
+        if controller.mode == .projectEng {
+            HStack(spacing: 6) {
                 BaselineComparisonBarView(
                     state: baselineController.barState,
                     onCreateBaseline: { baselineController.presentCreateSheet() },
@@ -118,86 +139,47 @@ struct FocalMacModeSwitcherBar: View {
                         baselineController.requestRestoreActiveOrLatest()
                     } label: {
                         Label("安全回滚", systemImage: "arrow.uturn.backward.circle")
-                            .font(FocalTypography.caption)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                     .tint(.orange)
+                    .help("将当前工程安全回滚到所选里程碑基线")
                 }
             }
-
-            if controller.isSyncing {
-                ProgressView().controlSize(.small)
-                Text("同步中…").font(FocalTypography.caption).foregroundStyle(FocalColorPalette.secondaryText.color)
-            } else if let note = controller.lastSyncNote {
-                Text(note).font(FocalTypography.caption).foregroundStyle(FocalColorPalette.tertiaryText.color).lineLimit(1)
-            }
-
-            Spacer()
-
-            Button {
-                isQuickAddOpen = true
-            } label: {
-                Label("轻量待办", systemImage: "plus.circle")
-                    .font(FocalTypography.caption)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .popover(isPresented: $isQuickAddOpen, arrowEdge: .bottom) {
-                quickAddPopover
-            }
-
-            Button {
-                Task { await controller.resyncMarkdown() }
-            } label: {
-                Label("同步 .md", systemImage: "arrow.triangle.2.circlepath")
-                    .font(FocalTypography.caption)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(controller.isSyncing)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(FocalColorPalette.surface(for: .tier0, scheme: colorScheme))
     }
+}
 
-    private func modeCapsule(_ item: FocalMacComplexityMode) -> some View {
-        let isActive = (controller.mode == item)
-        return Button {
-            controller.switchMode(item)
+/// Toolbar button opening a lightweight zero-`.md` todo creation popover.
+struct FocalMacQuickTodoButton: View {
+    @ObservedObject var controller: FocalMacMTableSessionController
+    @State private var isQuickAddOpen = false
+    @State private var quickTodoTitle = ""
+
+    var body: some View {
+        Button {
+            isQuickAddOpen = true
         } label: {
-            Label(item.title, systemImage: item.iconName)
-                .font(isActive ? FocalTypography.caption.weight(.semibold) : FocalTypography.caption)
-                .foregroundStyle(isActive ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(isActive ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.22 : 0.13) : Color.clear)
-                )
+            Label("轻量待办", systemImage: "plus.circle")
         }
-        .buttonStyle(.plain)
-    }
-
-    private var quickAddPopover: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("新建轻量待办（仅写 focal.mtable）")
-                .font(FocalTypography.caption.weight(.semibold))
-            TextField("输入标题…", text: $quickTodoTitle)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 240)
-                .onSubmit(submitQuickTodo)
-            HStack {
-                Spacer()
-                Button("取消") { isQuickAddOpen = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("添加", action: submitQuickTodo)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(quickTodoTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .help("新建仅写入 focal.mtable 的轻量待办")
+        .popover(isPresented: $isQuickAddOpen, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("新建轻量待办（仅写 focal.mtable）")
+                    .font(FocalTypography.caption.weight(.semibold))
+                TextField("输入标题…", text: $quickTodoTitle)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 240)
+                    .onSubmit(submitQuickTodo)
+                HStack {
+                    Spacer()
+                    Button("取消") { isQuickAddOpen = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("添加", action: submitQuickTodo)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(quickTodoTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
+            .padding(12)
         }
-        .padding(12)
     }
 
     private func submitQuickTodo() {
@@ -208,9 +190,10 @@ struct FocalMacModeSwitcherBar: View {
     }
 }
 
-/// Bottom summary bar displaying weighted progress rollup and task counts.
+/// Bottom summary bar displaying weighted progress rollup, task counts, and `.md` sync status.
 struct FocalMacRollupFooterBar: View {
     @ObservedObject var controller: FocalMacMTableSessionController
+    var baselineStatusNote: String? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -226,6 +209,22 @@ struct FocalMacRollupFooterBar: View {
             if s.collapsedCount > 0 {
                 metricBadge(label: "已折叠", value: "\(s.collapsedCount)", color: FocalColorPalette.tertiaryText.color)
             }
+
+            if controller.isSyncing {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text("同步中…")
+                        .font(FocalTypography.caption)
+                        .foregroundStyle(FocalColorPalette.secondaryText.color)
+                }
+            } else if let note = controller.lastSyncNote ?? baselineStatusNote {
+                Text(note)
+                    .font(FocalTypography.caption)
+                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
             Spacer()
             HStack(spacing: 8) {
                 Text("加权进度")

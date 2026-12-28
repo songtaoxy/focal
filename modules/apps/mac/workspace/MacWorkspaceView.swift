@@ -6,10 +6,13 @@ import SwiftUI
 /// macOS MVP split-view workspace powered by `AppCoordinator` and `FocalDesign` primitives.
 struct MacWorkspaceView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @ObservedObject private var toolbarStore = FocalToolbarStore.shared
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.openSettings) private var openSettings
     @State var searchDraft: String = ""
     @State private var isDonutPresented: Bool = false
     @StateObject private var mtableController = FocalMacMTableSessionController()
+    @StateObject private var baselineController = FocalMacBaselineController()
 
     var body: some View {
         Group {
@@ -50,7 +53,11 @@ struct MacWorkspaceView: View {
                 MacEmptyTasksCard(coordinator: coordinator)
             } else {
                 HStack(spacing: 0) {
-                    FocalMacMTableWorkspacePane(controller: mtableController).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    FocalMacMTableWorkspacePane(
+                        controller: mtableController,
+                        baselineController: baselineController
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if mtableController.isInspectorPresented, let selectedRowID = mtableController.selectedRowID {
                         Divider()
                         FocalMacRecordInspectorView(
@@ -77,26 +84,89 @@ struct MacWorkspaceView: View {
     }
 
     private var hasHeaderBanners: Bool {
-        coordinator.pendingCaptureDraft != nil || coordinator.errorBannerMessage != nil || !coordinator.viewLoadIssues.isEmpty
+        coordinator.pendingCaptureDraft != nil || coordinator.errorBannerMessage != nil
+    }
+
+    private var isShowingMTable: Bool {
+        let baseTasks = coordinator.searchResults ?? coordinator.snapshot?.tasks ?? []
+        let activeTasks = coordinator.filteredTasksBySelectedProject(baseTasks)
+        return !isViewingClipProject && !coordinator.isClipVaultSelected && !coordinator.isAnalyticsSelected && !(activeTasks.isEmpty && mtableController.rowCount == 0)
     }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .automatic) {
-            Button { coordinator.presentCreateTask() } label: { Label("新建任务", systemImage: "plus") }
-                .keyboardShortcut("n", modifiers: .command)
-                .help("新建单任务 .md 文件到 inbox/ 或指定项目目录 (⌘N)")
-            Button { Task { await coordinator.undo() } } label: { Label("撤销", systemImage: "arrow.uturn.backward") }
-                .disabled(!coordinator.canUndo)
-                .help(coordinator.undoState.latestUndoLabel ?? "撤销上一字节级编辑")
-            Button { Task { await coordinator.redo() } } label: { Label("重做", systemImage: "arrow.uturn.forward") }
-                .disabled(!coordinator.canRedo)
-                .help(coordinator.undoState.latestRedoLabel ?? "重做字节级编辑")
-            Button { Task { await coordinator.reindexAll() } } label: { Label("刷新索引", systemImage: "arrow.clockwise") }
-                .disabled(coordinator.isLoading)
+        let visibleItems = toolbarStore.visibleOrderedItems
+        let anchorInspectorRightmost = visibleItems.last == .inspector
+        let mainItems = anchorInspectorRightmost ? Array(visibleItems.dropLast()) : visibleItems
+
+        ToolbarItem(placement: .automatic) {
+            HStack(spacing: 6) { ForEach(mainItems) { toolbarItemView($0).id($0) } }
         }
-        ToolbarItem(placement: .primaryAction) {
+        if anchorInspectorRightmost {
+            ToolbarItem(placement: .primaryAction) { inspectorToggleToolbarButton }
+        }
+    }
+
+    @ViewBuilder
+    private func toolbarItemView(_ item: FocalToolbarItemID) -> some View {
+        switch item {
+        case .modeSwitcher:
+            if isShowingMTable { FocalMacModeSwitcherCapsule(controller: mtableController) }
+        case .baseline:
+            if isShowingMTable { FocalMacBaselineToolbarControl(controller: mtableController, baselineController: baselineController) }
+        case .quickTodo:
+            if isShowingMTable { FocalMacQuickTodoButton(controller: mtableController).buttonStyle(.borderless).controlSize(.small) }
+        case .newTask:
+            Button { coordinator.presentCreateTask() } label: { Label("新建任务", systemImage: "plus") }
+                .buttonStyle(.borderless).keyboardShortcut("n", modifiers: .command)
+                .help("新建单任务 .md 文件到 inbox/ 或指定项目目录 (⌘N)")
+        case .syncMarkdown:
+            if isShowingMTable {
+                Button { Task { await mtableController.resyncMarkdown() } } label: {
+                    if mtableController.isSyncing { ProgressView().controlSize(.mini).frame(width: 16, height: 16) }
+                    else { Label("同步 .md", systemImage: "arrow.triangle.2.circlepath") }
+                }
+                .buttonStyle(.borderless).disabled(mtableController.isSyncing)
+                .help(mtableController.isSyncing ? "正在同步工作区 .md 文件…" : "重新双向同步工作区 .md 文件与 focal.mtable")
+            }
+        case .undo:
+            Button { Task { await coordinator.undo() } } label: { Label("撤销", systemImage: "arrow.uturn.backward") }
+                .buttonStyle(.borderless).disabled(!coordinator.canUndo)
+                .help(coordinator.undoState.latestUndoLabel ?? "撤销上一字节级编辑")
+        case .redo:
+            Button { Task { await coordinator.redo() } } label: { Label("重做", systemImage: "arrow.uturn.forward") }
+                .buttonStyle(.borderless).disabled(!coordinator.canRedo)
+                .help(coordinator.undoState.latestRedoLabel ?? "重做字节级编辑")
+        case .reindex:
+            Button { Task { await coordinator.reindexAll() } } label: { Label("刷新索引", systemImage: "arrow.clockwise") }
+                .buttonStyle(.borderless).disabled(coordinator.isLoading)
+                .help(coordinator.isLoading ? "正在刷新索引…" : "重新扫描工作区文件索引")
+        case .workspaceStatus:
+            workspaceStatusToolbarButton
+        case .settings:
+            Button { openSettings() } label: { Label("设置", systemImage: "gearshape") }
+                .buttonStyle(.borderless).help("打开 Focal 设置 (⌘,)")
+        case .inspector:
             inspectorToggleToolbarButton
+        }
+    }
+
+    @ViewBuilder
+    private var workspaceStatusToolbarButton: some View {
+        if !coordinator.viewLoadIssues.isEmpty {
+            MacViewIssuesBanner(coordinator: coordinator)
+        } else {
+            Button {
+                Task { await coordinator.reloadWorkspaceConfiguration() }
+            } label: {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(FocalColorPalette.tertiaryText.color)
+            }
+            .buttonStyle(.borderless)
+            .disabled(coordinator.isLoading)
+            .accessibilityLabel("工作区视图正常")
+            .help("工作区视图配置正常，点击重新加载")
         }
     }
 
@@ -149,10 +219,6 @@ struct MacWorkspaceView: View {
                     Button("关闭") { coordinator.dismissError() }.buttonStyle(.plain).font(FocalTypography.caption)
                 }
             }
-        }
-
-        if !coordinator.viewLoadIssues.isEmpty {
-            MacViewIssuesBanner(coordinator: coordinator)
         }
     }
 

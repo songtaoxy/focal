@@ -314,7 +314,57 @@ func runAll() async throws {
     session.toggleInspector()
     expect(session.isInspectorPresented == true && session.selectedRowID == childRowID, "re-opening inspector must preserve valid selection")
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK)")
+    // 10. FocalToolbarConfiguration self-healing normalization & FocalToolbarStore persistence/presets
+    let defaultCfg = FocalToolbarConfiguration.defaultConfiguration
+    expect(defaultCfg.orderedItemIDs.count == FocalToolbarItemID.allCases.count, "default toolbar must include all items")
+    expect(FocalToolbarItemID.settings.isLockedVisible == true, "settings must be locked visible")
+    expect(FocalToolbarItemID.inspector.isDefaultRightmost == true, "inspector must default rightmost")
+    expect(defaultCfg.orderedItemIDs.last == .inspector, "inspector must start at rightmost position")
+
+    // Cross-version self-healing: drops unknown IDs, deduplicates, inserts new regular items before inspector, forces settings visible
+    let healed = FocalToolbarConfiguration.normalizeItems(
+        ["deprecated_legacy_btn", "undo", "undo", "inspector", "settings", "unknown_v99"],
+        hiddenRaw: ["settings", "redo", "deprecated_legacy_btn"]
+    )
+    expect(healed.orderedItemIDs.first == .undo, "normalizeItems must preserve first occurrence of existing order")
+    expect(healed.orderedItemIDs.count == FocalToolbarItemID.allCases.count, "normalizeItems must deduplicate and backfill all missing items")
+    expect(healed.orderedItemIDs.contains(.newTask) && healed.orderedItemIDs.contains(.modeSwitcher), "normalizeItems must backfill new items")
+    expect(healed.isVisible(.settings) == true, "normalizeItems must force locked settings visible")
+    expect(healed.isVisible(.redo) == false, "normalizeItems must keep valid hidden items hidden")
+    expect(healed.orderedItemIDs.firstIndex(of: .modeSwitcher)! < healed.orderedItemIDs.firstIndex(of: .inspector)!, "newly backfilled regular items must stay before rightmost anchor")
+
+    let tbSuiteName = "com.focal.app.r3test.toolbar.\(UUID().uuidString)"
+    let tbDefaults = UserDefaults(suiteName: tbSuiteName)!
+    defer { tbDefaults.removePersistentDomain(forName: tbSuiteName) }
+
+    let tbStore = FocalToolbarStore(defaults: tbDefaults, storageKey: "toolbar.test")
+    tbStore.setVisible(false, for: .settings)
+    expect(tbStore.isVisible(.settings) == true, "store must refuse hiding locked settings item")
+    tbStore.setVisible(false, for: .undo)
+    tbStore.moveToFront(.syncMarkdown)
+    expect(tbStore.orderedItems.first == .syncMarkdown, "moveToFront must move syncMarkdown to index 0")
+    tbStore.moveDown(.syncMarkdown)
+    expect(tbStore.orderedItems[1] == .syncMarkdown, "moveDown must move syncMarkdown to index 1")
+    tbStore.moveUp(.syncMarkdown)
+    expect(tbStore.orderedItems[0] == .syncMarkdown, "moveUp must move syncMarkdown back to index 0")
+    tbStore.moveToBack(.reindex)
+    expect(tbStore.orderedItems.last == .reindex, "moveToBack must move reindex to last index")
+    tbStore.moveItem(.newTask, to: .syncMarkdown, insertAfter: true)
+    expect(tbStore.orderedItems[1] == .newTask, "moveItem insertAfter must place newTask right after syncMarkdown")
+
+    let reloadedStore = FocalToolbarStore(defaults: tbDefaults, storageKey: "toolbar.test")
+    expect(reloadedStore.isVisible(.undo) == false, "hidden state must persist across store reload")
+    expect(reloadedStore.orderedItems[0] == .syncMarkdown && reloadedStore.orderedItems[1] == .newTask, "custom order must persist across store reload")
+
+    reloadedStore.applyCompactPreset()
+    expect(reloadedStore.isVisible(.settings) && reloadedStore.isVisible(.inspector) && reloadedStore.isVisible(.modeSwitcher), "compact preset must keep core and locked items")
+    expect(!reloadedStore.isVisible(.redo) && !reloadedStore.isVisible(.reindex), "compact preset must hide secondary items")
+    reloadedStore.applyAllVisible()
+    expect(reloadedStore.visibleCount == FocalToolbarItemID.allCases.count, "all visible preset must reveal every item")
+    reloadedStore.resetToDefault()
+    expect(reloadedStore.configuration == .defaultConfiguration, "resetToDefault must restore default order and visibility")
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK)")
 }
 
 await MainActor.run {
@@ -362,6 +412,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sync.swift" \
+  "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalSourceDrawerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalEntityPopoverBridge.swift" \
