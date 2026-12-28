@@ -131,6 +131,7 @@ extension MacWorkspaceView {
             coordinator.selectedProjectPath ?? "",
             coordinator.activeSearchQuery,
             coordinator.includePrivate ? "1" : "0",
+            coordinator.activeAnalyticsFilter?.filterID ?? "",
         ].joined(separator: "\u{1F}")
     }
 
@@ -139,7 +140,8 @@ extension MacWorkspaceView {
             viewSpec: coordinator.selectedViewSpec,
             projectPath: coordinator.selectedProjectPath,
             searchQuery: coordinator.activeSearchQuery,
-            includePrivate: coordinator.includePrivate
+            includePrivate: coordinator.includePrivate,
+            analyticsDrilldownFilter: coordinator.activeAnalyticsFilter
         )
     }
 
