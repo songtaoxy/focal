@@ -625,7 +625,43 @@ func runAll() async throws {
     expect(hostCoord.scrollX == 0 && hostCoord.scrollY == 0 && hostCoord.selection == nil, "switching activeTableID must reset scroll and selection")
     expect(hostCoord.customColumnWidths.isEmpty, "switching to non-tasks sheet must isolate tasks customColumnWidths")
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK, width_adapt_p7=OK)")
+    // 16. Grouped synthetic row alignment, interaction guards, selectAll exclusion & readable storage error
+    hostCoord.apply(
+        snapshot: groupProj.snapshot, hierarchyContext: groupProj.hierarchyContext,
+        mode: .projectEng, colorScheme: .light, revision: 105,
+        baselineOverlay: nil, overlayRevision: 0, sheetTab: .tasks,
+        widthMode: .fitWindow, tableStyle: .grid, activeTableID: FocalMTableIdentifiers.primaryTableID,
+        groupHeaders: groupProj.groupHeadersByRowIndex
+    )
+    let rawGroupKeys = Set(groupProj.groupHeadersByRowIndex.keys)
+    let shiftedKeys = Set(hostCoord.displayOptions.groupHeadersByRowIndex.keys)
+    expect(shiftedKeys == Set(rawGroupKeys.map { $0 + 1 }), "displayOptions.groupHeadersByRowIndex must shift keys by +1 for usesSyntheticHeader")
+    let syntheticIDs = Set(rawGroupKeys.compactMap { groupProj.snapshot.rowID(at: $0) })
+    let realIDs = FocalMacGroupRowSupport.dataRowIDs(in: groupProj.snapshot, groupHeaders: groupProj.groupHeadersByRowIndex)
+    expect(!syntheticIDs.isEmpty && !realIDs.isEmpty && Set(realIDs).isDisjoint(with: syntheticIDs), "dataRowIDs must exclude every synthetic group header/footer RowID")
+    if let firstSynth = rawGroupKeys.sorted().first {
+        expect(hostCoord.groupHeaderInfo(atDisplayRow: firstSynth + 1) != nil, "groupHeaderInfo must resolve synthetic display row")
+        let nextReal = FocalMacGroupRowSupport.adjacentDataDisplayRow(from: firstSynth + 1, step: 1, snapshot: groupProj.snapshot, groupHeaders: groupProj.groupHeadersByRowIndex, usesSyntheticHeader: true)
+        if let nr = nextReal { expect(hostCoord.groupHeaderInfo(atDisplayRow: nr) == nil, "adjacentDataDisplayRow must skip synthetic rows") }
+    }
+    msSession.mutateActiveWorkbenchState { $0.groupByColumnID = FocalMTableColumns.status }
+    let groupedVisible = msSession.visibleRowIDsInOrder()
+    let groupedSynth = Set(msSession.groupHeadersByRowIndex.keys.compactMap { msSession.renderedSnapshot.rowID(at: $0) })
+    expect(Set(groupedVisible).isDisjoint(with: groupedSynth), "visibleRowIDsInOrder must exclude synthetic group rows")
+    msSession.selectAllVisibleRows()
+    expect(msSession.selectedRowIDs.isDisjoint(with: groupedSynth), "selectAllVisibleRows must exclude synthetic group rows")
+    if let anySynth = groupedSynth.first {
+        expect(msSession.computeDeleteImpact(for: [anySynth]).rowCount == 0, "synthetic RowID must have delete impact rowCount == 0")
+    }
+    if let anyReal = groupedVisible.first {
+        expect(msSession.computeDeleteImpact(for: [anyReal]).rowCount == 1, "real RowID must have delete impact rowCount == 1")
+    }
+    let formattedErr = FocalMacGroupRowSupport.formatError(PackageStorageError(.invalidPackageLayout, "Row 'fake' not found in focal.mtable"))
+    expect(!formattedErr.contains("MTableKernel.PackageStorageError") && formattedErr.contains("未找到"), "formatError must translate PackageStorageError row-not-found into readable Chinese")
+    msSession.clearSelection()
+    msSession.mutateActiveWorkbenchState { $0.groupByColumnID = nil }
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK, width_adapt_p7=OK, group_rows_p8=OK)")
 }
 
 await MainActor.run {
@@ -694,6 +730,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacPeoplePickerPopover.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalTaskReferencePickerPopover.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGroupRowSupport.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+WidthLayout.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacTableHostView+Geometry.swift" \

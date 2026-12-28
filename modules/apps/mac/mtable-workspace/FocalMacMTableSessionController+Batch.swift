@@ -38,7 +38,7 @@ extension FocalMacMTableSessionController {
         var ordered: [RowID] = []
         var seen = Set<RowID>()
         for idx in 0..<renderedSnapshot.rowCount {
-            if let id = renderedSnapshot.rowID(at: idx), selectedRowIDs.contains(id), seen.insert(id).inserted {
+            if groupHeadersByRowIndex[idx] == nil, let id = renderedSnapshot.rowID(at: idx), selectedRowIDs.contains(id), seen.insert(id).inserted {
                 ordered.append(id)
             }
         }
@@ -123,7 +123,7 @@ extension FocalMacMTableSessionController {
     }
 
     func visibleRowIDsInOrder() -> [RowID] {
-        (0..<renderedSnapshot.rowCount).compactMap { renderedSnapshot.rowID(at: $0) }
+        FocalMacGroupRowSupport.dataRowIDs(in: renderedSnapshot, groupHeaders: groupHeadersByRowIndex)
     }
 
     func computeDeleteImpact(for rowIDs: [RowID]) -> FocalBatchDeleteImpact {

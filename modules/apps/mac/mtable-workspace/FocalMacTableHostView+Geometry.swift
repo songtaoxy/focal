@@ -35,14 +35,14 @@ extension FocalMacTableHostView.Coordinator {
         guard sheetTab == .tasks, !urls.isEmpty else { return false }
         FocalEntityPopoverBridge.shared.storeBookmarks(for: urls)
         let hit = geometry.hitTest(viewportX: point.x, viewportY: point.y, scrollX: scrollX, scrollY: scrollY)
-        let targetRowID: RowID? = hit.flatMap { $0.row >= 1 ? snapshot.rowID(at: $0.row - 1) : nil }
+        let targetRowID: RowID? = hit.flatMap { $0.row >= 1 && !isSyntheticDataRow($0.row - 1) ? snapshot.rowID(at: $0.row - 1) : nil }
         Task { [weak self] in await self?.controller.handleFileURLDrop(urls: urls, targetRowID: targetRowID) }
         return true
     }
 
     func moveSelection(to coord: CellCoordinate) {
         selection = RectangularSelection(single: coord)
-        if coord.row >= 1, coord.column < snapshot.schema.columns.count {
+        if coord.row >= 1, !isSyntheticDataRow(coord.row - 1), coord.column < snapshot.schema.columns.count {
             let rid = snapshot.rowID(at: coord.row - 1)
             let cid = snapshot.schema.columns[coord.column].id
             if sheetTab == .contacts {
@@ -98,6 +98,7 @@ extension FocalMacTableHostView.Coordinator {
         }
         var rects: [NSRect] = []
         for idx in 0..<snapshot.rowCount {
+            if isSyntheticDataRow(idx) { continue }
             let frame = screenCellFrame(for: CellCoordinate(row: idx + 1, column: uidCol))
             if frame.maxY <= Self.headerHeight { continue }
             if frame.minY >= viewportHeight { break }

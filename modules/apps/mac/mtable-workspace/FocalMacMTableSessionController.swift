@@ -130,7 +130,7 @@ final class FocalMacMTableSessionController: ObservableObject {
             baseRows.contains(where: { $0.id == id })
         } ?? false
         if !hasValidSelection {
-            selectedRowID = renderedSnapshot.rowID(at: 0) ?? baseRows.first?.id
+            selectedRowID = visibleRowIDsInOrder().first ?? baseRows.first?.id
         }
         if selectedRowID != nil {
             isInspectorPresented = true
@@ -185,7 +185,7 @@ final class FocalMacMTableSessionController: ObservableObject {
             selectedRowID = rowID
             lastSyncNote = "已新增轻量待办（0 .md）"
         } catch {
-            errorMessage = "新增待办失败：\(error.localizedDescription)"
+            errorMessage = "新增待办失败：\(FocalMacGroupRowSupport.formatError(error))"
         }
     }
 

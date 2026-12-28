@@ -2,10 +2,11 @@
 import FocalDesign
 import SwiftUI
 
-/// Bottom-centered floating batch action capsule overlaid atop the table canvas so selecting
-/// or deselecting rows never shifts table headers (`0px` layout displacement).
+/// Top-centered floating batch action capsule overlaid atop the table canvas below the header
+/// so selecting or deselecting rows never shifts table headers (`0px` layout displacement).
 struct FocalMacBatchActionBar: View {
     @ObservedObject var controller: FocalMacMTableSessionController
+    var topPadding: CGFloat = 38
     @State private var isFieldPopoverPresented = false
     @Environment(\.colorScheme) private var colorScheme
 
@@ -14,7 +15,7 @@ struct FocalMacBatchActionBar: View {
         Group {
             if count > 0 {
                 capsuleBar(count: count)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .animation(.easeOut(duration: 0.18), value: count > 0)
@@ -34,7 +35,7 @@ struct FocalMacBatchActionBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background { capsuleBackground }
-        .padding(.bottom, 14)
+        .padding(.top, topPadding)
         .padding(.horizontal, 16)
     }
 
@@ -71,7 +72,7 @@ struct FocalMacBatchActionBar: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
         .help("批量修改状态、优先级、父任务、里程碑、分组、负责人、标签、排期或截止日期")
-        .popover(isPresented: $isFieldPopoverPresented, arrowEdge: .top) {
+        .popover(isPresented: $isFieldPopoverPresented, arrowEdge: .bottom) {
             FocalMacBatchFieldEditPopover(
                 controller: controller,
                 isPresented: $isFieldPopoverPresented
