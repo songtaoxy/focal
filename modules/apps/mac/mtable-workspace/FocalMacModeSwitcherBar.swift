@@ -34,6 +34,7 @@ struct FocalMacMTableWorkspacePane: View {
             baseHierarchy: rawHierarchy,
             isTasksSheet: isTasksSheet
         )
+        let wbState = controller.activeWorkbenchState(for: controller.activeTableID)
         let activeRevision = (isTasksSheet
             ? controller.renderRevision
             : (isContactsSheet ? controller.contactsRenderRevision : (activeState?.renderRevision ?? controller.sheetRenderRevision)))
@@ -58,16 +59,28 @@ struct FocalMacMTableWorkspacePane: View {
             if isTasksSheet {
                 FocalMacBatchActionBar(controller: controller)
             }
-            FocalMacTableHostView(
-                controller: controller,
-                snapshotOverride: wbProjection.snapshot,
-                hierarchyOverride: wbProjection.hierarchyContext,
-                baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
-                overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
-                sheetTab: isContactsSheet ? .contacts : .tasks,
-                revisionOverride: activeRevision
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if wbState.viewMode == .grid {
+                FocalMacTableHostView(
+                    controller: controller,
+                    snapshotOverride: wbProjection.snapshot,
+                    hierarchyOverride: wbProjection.hierarchyContext,
+                    baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
+                    overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
+                    sheetTab: isContactsSheet ? .contacts : .tasks,
+                    revisionOverride: activeRevision
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                FocalMacMultiViewHost(
+                    controller: controller,
+                    tableID: controller.activeTableID,
+                    snapshot: wbProjection.snapshot,
+                    viewMode: wbState.viewMode,
+                    groupByColumnID: wbState.groupByColumnID,
+                    isLocked: wbState.isLocked
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             Divider()
             FocalMacSheetTabFooterBar(
                 controller: controller,
@@ -133,6 +146,8 @@ struct FocalMacModeSwitcherCapsule: View {
                     .fill(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
             )
             .help("切换轻量清单 / 项目工程视图模式")
+
+            FocalMacViewModeSwitcherCapsule(controller: controller)
 
             if controller.currentReturnTarget != nil {
                 FocalMacReturnTaskCapsule(controller: controller)
