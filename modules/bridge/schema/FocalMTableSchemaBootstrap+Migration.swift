@@ -1,22 +1,34 @@
 import Foundation
 import MTableKernel
 
-/// Summary of an idempotent schema & preset-view migration applied to an existing `focal.mtable`.
+/// Summary of an idempotent schema, sub-table & preset-view migration applied to an existing `focal.mtable`.
 public struct FocalMTableSchemaMigrationReport: Sendable, Equatable {
     public let addedColumnIDs: [ColumnID]
+    public let upgradedReferenceColumnIDs: [ColumnID]
+    public let addedTableIDs: [String]
     public let didUpdateViews: Bool
 
-    public var didMutate: Bool { !addedColumnIDs.isEmpty || didUpdateViews }
+    public var didMutate: Bool {
+        !addedColumnIDs.isEmpty || !upgradedReferenceColumnIDs.isEmpty || !addedTableIDs.isEmpty || didUpdateViews
+    }
 
-    public init(addedColumnIDs: [ColumnID] = [], didUpdateViews: Bool = false) {
+    public init(
+        addedColumnIDs: [ColumnID] = [],
+        upgradedReferenceColumnIDs: [ColumnID] = [],
+        addedTableIDs: [String] = [],
+        didUpdateViews: Bool = false
+    ) {
         self.addedColumnIDs = addedColumnIDs
+        self.upgradedReferenceColumnIDs = upgradedReferenceColumnIDs
+        self.addedTableIDs = addedTableIDs
         self.didUpdateViews = didUpdateViews
     }
 }
 
 extension FocalMTableSchemaBootstrap {
-    /// Idempotently appends missing L1/L2 task columns and updates preset view column lists
-    /// on an existing `focal.mtable` without rewriting row TSV data or dropping custom columns.
+    /// Idempotently appends missing L1/L2 task columns, upgrades legacy `.text` people columns
+    /// to `.reference(tbl_contacts)`, ensures `tbl_contacts` exists, and updates preset view column
+    /// lists on an existing `focal.mtable` without rewriting row TSV data or dropping custom columns.
     @discardableResult
     public static func migrateExistingPackageIfNeeded(
         at packageURL: URL,
@@ -31,10 +43,28 @@ extension FocalMTableSchemaBootstrap {
             return FocalMTableSchemaMigrationReport()
         }
 
-        let initialMissing = missingTaskColumns(in: initial.snapshot.schema)
+        let initialCatalog = try PackageMultiTableStore.loadCatalog(at: packageURL, policy: storagePolicy)
+        let needsContactsTable = !initialCatalog.tables.contains { $0.id == FocalMTableIdentifiers.contactsTableID }
+        let initialUpgrade = buildUpgradedTaskSchema(from: initial.snapshot.schema)
         let initialViews = mergedTaskViews(initial.views)
-        if initialMissing.isEmpty && !initialViews.didChange {
+        if !needsContactsTable && initialUpgrade.addedIDs.isEmpty && initialUpgrade.upgradedRefIDs.isEmpty && !initialViews.didChange {
             return FocalMTableSchemaMigrationReport()
+        }
+
+        var addedTableIDs: [String] = []
+        if needsContactsTable {
+            // Execute outside primary PackageFileLock because addTable acquires its own exclusive lock.
+            _ = try PackageMultiTableStore.addTable(
+                title: "通讯录",
+                tableID: FocalMTableIdentifiers.contactsTableID,
+                datasetID: FocalMTableIdentifiers.contactsDatasetID,
+                schema: contactsSchema,
+                rows: [],
+                views: contactsDefaultViews,
+                to: packageURL,
+                policy: storagePolicy
+            )
+            addedTableIDs.append(FocalMTableIdentifiers.contactsTableID)
         }
 
         let lock = try PackageFileLock(packageURL: packageURL, exclusive: true)
@@ -47,24 +77,23 @@ extension FocalMTableSchemaBootstrap {
               let manifest = loaded.manifest,
               let versionToken = loaded.versionToken,
               manifest.datasetID == FocalMTableIdentifiers.tasksDatasetID else {
-            return FocalMTableSchemaMigrationReport()
+            return FocalMTableSchemaMigrationReport(addedTableIDs: addedTableIDs)
         }
 
-        let missing = missingTaskColumns(in: loaded.snapshot.schema)
+        let upgrade = buildUpgradedTaskSchema(from: loaded.snapshot.schema)
         let viewMerge = mergedTaskViews(loaded.views)
-        if missing.isEmpty && !viewMerge.didChange {
-            return FocalMTableSchemaMigrationReport()
+        if upgrade.addedIDs.isEmpty && upgrade.upgradedRefIDs.isEmpty && !viewMerge.didChange {
+            return FocalMTableSchemaMigrationReport(addedTableIDs: addedTableIDs)
         }
 
         let sync = storagePolicy.requiresFullSync
-        if !missing.isEmpty {
-            let nextSchema = TableSchema(columns: loaded.snapshot.schema.columns + missing)
+        if !upgrade.addedIDs.isEmpty || !upgrade.upgradedRefIDs.isEmpty {
             let nextSeq = versionToken.lastCommittedSeq &+ 1
             let frame = try WALFrame.make(
                 datasetID: manifest.datasetID,
                 journalID: manifest.journalID,
                 seq: nextSeq,
-                operation: .updateSchema(schema: nextSchema),
+                operation: .updateSchema(schema: upgrade.schema),
                 committed: true
             )
             let journalURL = try PackagePathValidator.resolveSafeURL(
@@ -110,14 +139,33 @@ extension FocalMTableSchemaBootstrap {
         }
 
         return FocalMTableSchemaMigrationReport(
-            addedColumnIDs: missing.map(\.id),
+            addedColumnIDs: upgrade.addedIDs,
+            upgradedReferenceColumnIDs: upgrade.upgradedRefIDs,
+            addedTableIDs: addedTableIDs,
             didUpdateViews: viewMerge.didChange
         )
     }
 
-    private static func missingTaskColumns(in schema: TableSchema) -> [ColumnDefinition] {
-        let existingIDs = Set(schema.columns.map(\.id))
-        return tasksSchema.columns.filter { !existingIDs.contains($0.id) }
+    private static func buildUpgradedTaskSchema(
+        from existing: TableSchema
+    ) -> (schema: TableSchema, addedIDs: [ColumnID], upgradedRefIDs: [ColumnID]) {
+        let existingIDs = Set(existing.columns.map(\.id))
+        var upgradedRefIDs: [ColumnID] = []
+        let transformed = existing.columns.map { column -> ColumnDefinition in
+            guard FocalMTableColumns.peopleSingleColumns.contains(column.id),
+                  column.typeID == .text else {
+                return column
+            }
+            upgradedRefIDs.append(column.id)
+            return column
+                .withType(.reference)
+                .withReferenceConfig(
+                    tableID: FocalMTableIdentifiers.contactsTableID,
+                    titleColumnID: FocalMTableColumns.contactName
+                )
+        }
+        let missing = tasksSchema.columns.filter { !existingIDs.contains($0.id) }
+        return (TableSchema(columns: transformed + missing), missing.map(\.id), upgradedRefIDs)
     }
 
     private static func mergedTaskViews(_ views: [TableViewConfig]) -> (views: [TableViewConfig], didChange: Bool) {
