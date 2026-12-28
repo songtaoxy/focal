@@ -80,6 +80,9 @@ struct FocalMacTableHostView: NSViewRepresentable {
         private var lastRevision: UInt64 = .max
         private var lastOverlayRevision: UInt64 = .max
         var editingTarget: (rowID: RowID, columnID: ColumnID)?
+        var activeFieldPopover: NSPopover?
+        var activeColumnResize: ColumnResizeDragState?
+        var customColumnWidths: [ColumnID: Double]
         private let displayOptions = GridDisplayOptions(usesSyntheticHeader: true)
 
         init(controller: FocalMacMTableSessionController) {
@@ -87,9 +90,10 @@ struct FocalMacTableHostView: NSViewRepresentable {
             self.snapshot = controller.renderedSnapshot
             self.hierarchyContext = controller.hierarchyContext
             self.mode = controller.mode
+            self.customColumnWidths = FocalMacComplexityMode.loadCustomColumnWidths(for: controller.mode)
             let initialPreset = FocalThemePreset(rawValue: UserDefaults.standard.string(forKey: FocalDonutDefaults.themePresetUserDefaultsKey) ?? "") ?? .defaultPreset
             self.surfaceView = MTableSurfaceView(frame: .zero, palette: .preset(Self.surfaceThemeID(colorScheme: .light, themePreset: initialPreset)))
-            self.geometry = Self.makeGeometry(snapshot: controller.renderedSnapshot, mode: controller.mode, scale: 2.0)
+            self.geometry = Self.makeGeometry(snapshot: controller.renderedSnapshot, mode: controller.mode, scale: 2.0, customWidths: self.customColumnWidths)
             super.init()
             wireSurfaceCallbacks()
         }
@@ -111,14 +115,21 @@ struct FocalMacTableHostView: NSViewRepresentable {
             self.snapshot = snapshot
             self.hierarchyContext = hierarchyContext
             self.baselineOverlay = baselineOverlay
+            if self.mode != mode {
+                self.customColumnWidths = FocalMacComplexityMode.loadCustomColumnWidths(for: mode)
+            }
             self.mode = mode
-            self.geometry = Self.makeGeometry(snapshot: snapshot, mode: mode, scale: Double(surfaceView.window?.backingScaleFactor ?? 2.0))
+            self.geometry = Self.makeGeometry(snapshot: snapshot, mode: mode, scale: Double(surfaceView.window?.backingScaleFactor ?? 2.0), customWidths: customColumnWidths)
             clampScroll()
             pushSnapshotAndRender()
         }
 
         private func wireSurfaceCallbacks() {
             surfaceView.onMouseDown = { [weak self] event in self?.interceptMouseDown(event) }
+            surfaceView.onMouseMoved = { [weak self] event in self?.handleColumnResizeMouseMoved(event) }
+            surfaceView.onMouseDragged = { [weak self] event in _ = self?.handleColumnResizeMouseDragged(event) }
+            surfaceView.onMouseUp = { [weak self] event in _ = self?.handleColumnResizeMouseUp(event) }
+            surfaceView.onMouseExited = { [weak self] _ in self?.handleColumnResizeMouseExited() }
             surfaceView.onRightMouseDown = { [weak self] event in self?.handleRightClick(event) }
             surfaceView.onKeyDown = { [weak self] event in self?.handleKeyDown(event) ?? false }
             surfaceView.onScroll = { [weak self] event in self?.handleScroll(event) }
@@ -128,6 +139,9 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         private func interceptMouseDown(_ event: NSEvent) {
             let pt = surfaceView.convert(event.locationInWindow, from: nil)
+            if handleHeaderResizeMouseDown(at: pt, clickCount: event.clickCount) {
+                return
+            }
             guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY),
                   coord.row >= 1, let rowID = snapshot.rowID(at: coord.row - 1), coord.column < snapshot.schema.columns.count else {
                 handleMouseDown(event); return
@@ -182,6 +196,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         private func selectCell(coord: CellCoordinate, rowID: RowID, columnID: ColumnID) {
             commitAndEndInlineEdit(save: true)
+            dismissActiveFieldPopover()
             selection = RectangularSelection(single: coord)
             controller.selectedRowID = rowID
             controller.selectedColumnID = columnID
@@ -190,6 +205,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
 
         private func handleScroll(_ event: NSEvent) {
             if editingTarget != nil { commitAndEndInlineEdit(save: true) }
+            dismissActiveFieldPopover()
             scrollX -= Double(event.scrollingDeltaX) * (event.hasPreciseScrollingDeltas ? 1.0 : 12.0)
             scrollY -= Double(event.scrollingDeltaY) * (event.hasPreciseScrollingDeltas ? 1.0 : 12.0)
             clampScroll()
@@ -245,8 +261,15 @@ struct FocalMacTableHostView: NSViewRepresentable {
             surfaceView.renderFrame(geometry: geometry, viewportRect: viewport, widthResult: widthResult)
         }
 
-        private static func makeGeometry(snapshot: DatasetSnapshot, mode: FocalMacComplexityMode, scale: Double) -> GridGeometryIndex {
-            let colSizes = snapshot.schema.columns.map { FocalMacComplexityMode.defaultWidth(for: $0.id) }
+        static func makeGeometry(
+            snapshot: DatasetSnapshot,
+            mode: FocalMacComplexityMode,
+            scale: Double,
+            customWidths: [ColumnID: Double] = [:]
+        ) -> GridGeometryIndex {
+            let colSizes = snapshot.schema.columns.map {
+                FocalMacComplexityMode.resolvedWidth(for: $0.id, customWidths: customWidths)
+            }
             let rowSizes = [headerHeight] + Array(repeating: rowHeight, count: snapshot.rowCount)
             return GridGeometryIndex(
                 rows: PrefixSumAxis(sizes: rowSizes),

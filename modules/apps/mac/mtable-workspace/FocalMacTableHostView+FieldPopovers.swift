@@ -1,0 +1,188 @@
+#if os(macOS)
+import AppKit
+import FocalVaultBridge
+import Foundation
+import MTableKernel
+import MTableLayout
+import MTableMacWorkbench
+import MTableSurface
+
+extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
+    /// Dispatches native `MTableMacWorkbench` editor popovers by `column.typeID`.
+    /// Returns `true` when the column is handled by a native popover (skipping inline TextKit 2 editing).
+    func presentFieldPopoverIfNeeded(
+        coord: CellCoordinate,
+        rowID: RowID,
+        column: ColumnDefinition,
+        screenFrame: CGRect
+    ) -> Bool {
+        let initial = controller.rawValue(rowID: rowID, columnID: column.id)
+        let typeID = column.typeID
+
+        let viewController: NSViewController?
+        if typeID == .date || typeID == ExtendedFieldTypeID.dateTime.fieldTypeID {
+            let includeTime = typeID == ExtendedFieldTypeID.dateTime.fieldTypeID
+            viewController = makeDatePickerPopover(
+                initialRaw: initial,
+                includeTime: includeTime,
+                rowID: rowID,
+                columnID: column.id
+            )
+        } else if typeID == .singleSelect || typeID == .multiSelect {
+            viewController = makeSelectOptionsPopover(
+                initialRaw: initial,
+                column: column,
+                isMultiSelect: typeID == .multiSelect,
+                rowID: rowID
+            )
+        } else if typeID == ExtendedFieldTypeID.phone.fieldTypeID {
+            viewController = makePhonePopover(initialRaw: initial, rowID: rowID, columnID: column.id)
+        } else if typeID == ExtendedFieldTypeID.email.fieldTypeID {
+            viewController = makeEmailPopover(initialRaw: initial, rowID: rowID, columnID: column.id)
+        } else if typeID == ExtendedFieldTypeID.geoLocation.fieldTypeID {
+            viewController = makeGeoLocationPopover(initialRaw: initial, rowID: rowID, columnID: column.id)
+        } else {
+            viewController = nil
+        }
+
+        guard let contentVC = viewController else { return false }
+        dismissActiveFieldPopover()
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+        popover.contentViewController = contentVC
+        activeFieldPopover = popover
+
+        let anchorRect = CGRect(
+            x: screenFrame.minX,
+            y: screenFrame.minY,
+            width: max(24, screenFrame.width),
+            height: max(20, screenFrame.height)
+        )
+        popover.show(relativeTo: anchorRect, of: surfaceView, preferredEdge: .maxY)
+        return true
+    }
+
+    func dismissActiveFieldPopover() {
+        guard let popover = activeFieldPopover else { return }
+        activeFieldPopover = nil
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if let closed = notification.object as? NSPopover, closed === activeFieldPopover {
+            activeFieldPopover = nil
+        }
+    }
+
+    private func commitPopoverValue(rowID: RowID, columnID: ColumnID, value: String?) {
+        dismissActiveFieldPopover()
+        let normalized = value.flatMap { raw -> String? in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        Task { [weak self] in
+            await self?.controller.setCellValue(rowID: rowID, columnID: columnID, value: normalized)
+        }
+    }
+
+    private func makeDatePickerPopover(
+        initialRaw: String,
+        includeTime: Bool,
+        rowID: RowID,
+        columnID: ColumnID
+    ) -> WorkspaceDatePickerPopover {
+        WorkspaceDatePickerPopover(
+            initialRaw: initialRaw,
+            includeTime: includeTime,
+            palette: surfaceView.palette,
+            onCommit: { [weak self] updated in
+                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
+            },
+            onDismiss: { [weak self] in
+                self?.dismissActiveFieldPopover()
+            }
+        )
+    }
+
+    private func makeSelectOptionsPopover(
+        initialRaw: String,
+        column: ColumnDefinition,
+        isMultiSelect: Bool,
+        rowID: RowID
+    ) -> WorkspaceSelectOptionsPopover {
+        let selected = isMultiSelect
+            ? WorkspaceSelectOptionsPopover.parseSelection(raw: initialRaw, options: column.options)
+            : (initialRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [initialRaw])
+
+        var effectiveOptions = column.options
+        if isMultiSelect {
+            let existingIDs = Set(effectiveOptions.map(\.id))
+            for token in selected where !existingIDs.contains(token) {
+                effectiveOptions.append(SelectOption(id: token, label: token, color: .slate))
+            }
+        }
+
+        let createHandler: ((String, FieldColor) -> Void)? = isMultiSelect ? { _, _ in } : nil
+        return WorkspaceSelectOptionsPopover(
+            isMultiSelect: isMultiSelect,
+            options: effectiveOptions,
+            selected: selected,
+            palette: surfaceView.palette,
+            onCreateOption: createHandler,
+            onCommitSelection: { [weak self] values in
+                let formatted = WorkspaceSelectOptionsPopover.formatSelection(values, isMultiSelect: isMultiSelect)
+                self?.commitPopoverValue(rowID: rowID, columnID: column.id, value: formatted.isEmpty ? nil : formatted)
+            },
+            onDismiss: { [weak self] in
+                self?.dismissActiveFieldPopover()
+            }
+        )
+    }
+
+    private func makePhonePopover(
+        initialRaw: String,
+        rowID: RowID,
+        columnID: ColumnID
+    ) -> WorkspacePhoneActionPopover {
+        WorkspacePhoneActionPopover(
+            initialRaw: initialRaw,
+            startInEditMode: initialRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCommit: { [weak self] updated in
+                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
+            }
+        )
+    }
+
+    private func makeEmailPopover(
+        initialRaw: String,
+        rowID: RowID,
+        columnID: ColumnID
+    ) -> WorkspaceEmailActionPopover {
+        WorkspaceEmailActionPopover(
+            initialRaw: initialRaw,
+            startInEditMode: initialRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCommit: { [weak self] updated in
+                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
+            }
+        )
+    }
+
+    private func makeGeoLocationPopover(
+        initialRaw: String,
+        rowID: RowID,
+        columnID: ColumnID
+    ) -> WorkspaceGeoLocationPopover {
+        WorkspaceGeoLocationPopover(
+            initialRaw: initialRaw,
+            onCommit: { [weak self] updated in
+                self?.commitPopoverValue(rowID: rowID, columnID: columnID, value: updated)
+            }
+        )
+    }
+}
+#endif
