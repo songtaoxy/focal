@@ -12,9 +12,17 @@ extension FocalMacTableHostView.Coordinator {
         surfaceView.window?.makeFirstResponder(surfaceView)
         commitAndEndInlineEdit(save: true)
         dismissActiveFieldPopover()
-        guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY),
-              coord.row >= 1,
-              let rowID = snapshot.rowID(at: coord.row - 1),
+        guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY) else {
+            selection = nil
+            controller.clearSelection()
+            pushSnapshotAndRender()
+            return
+        }
+        if coord.row == 0 {
+            _ = handleHeaderSortClick(coord: coord, event: event)
+            return
+        }
+        guard let rowID = snapshot.rowID(at: coord.row - 1),
               coord.column < snapshot.schema.columns.count else {
             selection = nil
             controller.clearSelection()
@@ -51,9 +59,12 @@ extension FocalMacTableHostView.Coordinator {
         dismissActiveFieldPopover()
         let pt = surfaceView.convert(event.locationInWindow, from: nil)
         guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY),
-              coord.row >= 1,
-              let rowID = snapshot.rowID(at: coord.row - 1),
               coord.column < snapshot.schema.columns.count else { return }
+        if coord.row == 0 {
+            presentColumnHeaderConfigPopover(column: snapshot.schema.columns[coord.column], screenFrame: screenCellFrame(for: coord))
+            return
+        }
+        guard let rowID = snapshot.rowID(at: coord.row - 1) else { return }
         let column = snapshot.schema.columns[coord.column]
         if sheetTab == .contacts {
             selectCell(coord: coord, rowID: rowID, columnID: column.id)

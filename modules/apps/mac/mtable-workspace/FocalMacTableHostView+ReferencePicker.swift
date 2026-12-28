@@ -149,7 +149,7 @@ extension FocalMacTableHostView.Coordinator {
         )
     }
 
-    private func presentReferenceColumnConfigDialog(tableID: String, column: ColumnDefinition) {
+    func presentReferenceColumnConfigDialog(tableID: String, column: ColumnDefinition) {
         let dialog = ReferenceColumnConfigDialog(
             sheets: controller.sheets,
             initialTargetTableID: column.referenceTargetTableID,
