@@ -23,17 +23,21 @@ extension FocalMacTableHostView.Coordinator {
         }
         let column = snapshot.schema.columns[coord.column]
         let cellFrame = screenCellFrame(for: coord)
-        if surfaceView.hitTestHierarchyDisclosure(at: pt, row: coord.row - 1, column: coord.column, cellFrame: cellFrame) != nil {
+        if sheetTab == .tasks, surfaceView.hitTestHierarchyDisclosure(at: pt, row: coord.row - 1, column: coord.column, cellFrame: cellFrame) != nil {
             controller.toggleCollapse(rowID: rowID)
             return
         }
-        if applyClickSelection(event: event, coord: coord, rowID: rowID, columnID: column.id) { return }
+        if sheetTab == .tasks {
+            if applyClickSelection(event: event, coord: coord, rowID: rowID, columnID: column.id) { return }
+        } else {
+            selectCell(coord: coord, rowID: rowID, columnID: column.id)
+        }
 
-        if column.id == FocalMTableColumns.status, event.clickCount == 1 {
+        if sheetTab == .tasks, column.id == FocalMTableColumns.status, event.clickCount == 1 {
             Task { [weak self] in await self?.controller.toggleRowDone(rowID: rowID) }
             return
         }
-        if column.id == FocalMTableColumns.isPrivate, event.clickCount == 1 {
+        if sheetTab == .tasks, column.id == FocalMTableColumns.isPrivate, event.clickCount == 1 {
             let next = controller.rawValue(rowID: rowID, columnID: column.id) == "true" ? "false" : "true"
             Task { [weak self] in await self?.controller.setCellValue(rowID: rowID, columnID: column.id, value: next) }
             return
@@ -51,6 +55,11 @@ extension FocalMacTableHostView.Coordinator {
               let rowID = snapshot.rowID(at: coord.row - 1),
               coord.column < snapshot.schema.columns.count else { return }
         let column = snapshot.schema.columns[coord.column]
+        if sheetTab == .contacts {
+            selectCell(coord: coord, rowID: rowID, columnID: column.id)
+            presentContactsContextMenu(event: event, rowID: rowID, column: column)
+            return
+        }
         if controller.selectedRowIDs.count > 1 && controller.selectedRowIDs.contains(rowID) {
             presentBatchContextMenu(event: event)
             return
@@ -58,8 +67,8 @@ extension FocalMacTableHostView.Coordinator {
         selection = RectangularSelection(single: coord)
         controller.selectSingleRow(rowID, columnID: column.id)
         pushSnapshotAndRender()
-
         let menu = NSMenu(title: "任务操作")
+        appendJumpToContactItems(to: menu, rowID: rowID, column: column)
         let isDone = controller.rawValue(rowID: rowID, columnID: FocalMTableColumns.status) == "done"
         let toggleItem = menu.addItem(
             withTitle: isDone ? "重新打开 (todo)" : "标记完成 (progress=100%)",
@@ -106,7 +115,11 @@ extension FocalMacTableHostView.Coordinator {
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
-        if handleMultiSelectKeyDown(event) { return true }
+        if sheetTab == .contacts, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "[", controller.currentReturnTarget != nil {
+            controller.returnToSourceTask()
+            return true
+        }
+        if sheetTab == .tasks, handleMultiSelectKeyDown(event) { return true }
         guard editingTarget == nil, let current = selection?.anchor else { return false }
         let maxRow = max(1, snapshot.rowCount)
         let maxCol = max(0, snapshot.schema.columns.count - 1)
@@ -120,7 +133,7 @@ extension FocalMacTableHostView.Coordinator {
             beginEdit(coord: current, rowID: rowID, column: snapshot.schema.columns[current.column], screenFrame: screenCellFrame(for: current))
             return true
         case 49:
-            guard current.row >= 1, let rowID = snapshot.rowID(at: current.row - 1) else { return false }
+            guard sheetTab == .tasks, current.row >= 1, let rowID = snapshot.rowID(at: current.row - 1) else { return false }
             Task { [weak self] in await self?.controller.toggleRowDone(rowID: rowID) }
             return true
         default: return false
@@ -132,7 +145,7 @@ extension FocalMacTableHostView.Coordinator {
         if presentFieldPopoverIfNeeded(coord: coord, rowID: rowID, column: column, screenFrame: screenFrame) {
             return
         }
-        let initial = controller.rawValue(rowID: rowID, columnID: column.id)
+        let initial = cellRawValue(rowID: rowID, columnID: column.id)
         editingTarget = (rowID, column.id)
         let rect = GridRect(x: screenFrame.minX, y: screenFrame.minY, width: max(80, screenFrame.width), height: max(24, screenFrame.height))
         editorHost.beginTextEdit(at: coord, cellRect: rect, initialText: initial, palette: surfaceView.palette)
@@ -163,7 +176,7 @@ extension FocalMacTableHostView.Coordinator {
         editorHost.endActiveEdit()
         let trimmed = text.trimmingCharacters(in: .newlines)
         Task { [weak self] in
-            await self?.controller.setCellValue(rowID: target.rowID, columnID: target.columnID, value: trimmed.isEmpty ? nil : trimmed)
+            await self?.writeCellValue(rowID: target.rowID, columnID: target.columnID, value: trimmed.isEmpty ? nil : trimmed)
         }
     }
 
@@ -179,7 +192,7 @@ extension FocalMacTableHostView.Coordinator {
 
     @objc func contextSetOption(_ sender: NSMenuItem) {
         guard let args = sender.representedObject as? [String], args.count == 3 else { return }
-        Task { [weak self] in await self?.controller.setCellValue(rowID: RowID(args[0]), columnID: ColumnID(args[1]), value: args[2]) }
+        Task { [weak self] in await self?.writeCellValue(rowID: RowID(args[0]), columnID: ColumnID(args[1]), value: args[2]) }
     }
 
     @objc func contextSetParent(_ sender: NSMenuItem) {

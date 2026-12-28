@@ -16,13 +16,17 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
         column: ColumnDefinition,
         screenFrame: CGRect
     ) -> Bool {
-        let initial = controller.rawValue(rowID: rowID, columnID: column.id)
+        let initial = cellRawValue(rowID: rowID, columnID: column.id)
         let typeID = column.typeID
 
         let viewController: NSViewController?
-        if column.id == FocalMTableColumns.parentID {
+        if sheetTab == .tasks && FocalMTableColumns.peopleSingleColumns.contains(column.id) {
+            viewController = makePeoplePickerPopover(rowID: rowID, column: column, initialRaw: initial, isMultiSelect: false)
+        } else if sheetTab == .tasks && FocalMTableColumns.peopleMultiColumns.contains(column.id) {
+            viewController = makePeoplePickerPopover(rowID: rowID, column: column, initialRaw: initial, isMultiSelect: true)
+        } else if sheetTab == .tasks && column.id == FocalMTableColumns.parentID {
             viewController = makeReferencePickerPopover(rowID: rowID, columnID: column.id, isMultiSelect: false)
-        } else if column.id == FocalMTableColumns.dependsOn {
+        } else if sheetTab == .tasks && column.id == FocalMTableColumns.dependsOn {
             viewController = makeReferencePickerPopover(rowID: rowID, columnID: column.id, isMultiSelect: true)
         } else if typeID == .date || typeID == ExtendedFieldTypeID.dateTime.fieldTypeID {
             let includeTime = typeID == ExtendedFieldTypeID.dateTime.fieldTypeID
@@ -104,8 +108,26 @@ extension FocalMacTableHostView.Coordinator: NSPopoverDelegate {
             return trimmed.isEmpty ? nil : trimmed
         }
         Task { [weak self] in
-            await self?.controller.setCellValue(rowID: rowID, columnID: columnID, value: normalized)
+            await self?.writeCellValue(rowID: rowID, columnID: columnID, value: normalized)
         }
+    }
+
+    private func makePeoplePickerPopover(rowID: RowID, column: ColumnDefinition, initialRaw: String, isMultiSelect: Bool) -> FocalMacPeoplePickerPopover {
+        FocalMacPeoplePickerPopover(
+            columnTitle: column.name, isMultiSelect: isMultiSelect, contacts: controller.contactPickerItems,
+            initialRaw: initialRaw, palette: surfaceView.palette,
+            onCommit: { [weak self] updated in self?.commitPopoverValue(rowID: rowID, columnID: column.id, value: updated) },
+            onCreateAndSelect: { [weak self] name in await self?.controller.createContactPickerItem(name: name) },
+            onJumpToContact: { [weak self] contactRowID, token in
+                guard let self else { return }
+                self.dismissActiveFieldPopover()
+                self.controller.selectedRowID = rowID
+                if let contactRowID { self.controller.jumpToContact(rowID: contactRowID, from: column.id) }
+                else { self.controller.jumpToContact(matching: token, from: column.id) }
+            },
+            onManageContacts: { [weak self] in self?.controller.switchTab(.contacts) },
+            onDismiss: { [weak self] in self?.dismissActiveFieldPopover() }
+        )
     }
 
     private func makeDatePickerPopover(
