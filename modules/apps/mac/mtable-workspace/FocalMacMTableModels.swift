@@ -3,6 +3,56 @@ import FocalVaultBridge
 import Foundation
 import MTableKernel
 
+/// Bottom sheet sub-tab inside the desktop MTable workspace (`任务` / `通讯录`).
+enum FocalMacSheetTab: String, CaseIterable, Identifiable, Sendable {
+    case tasks
+    case contacts
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .tasks: return "任务"
+        case .contacts: return "通讯录"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .tasks: return "checklist"
+        case .contacts: return "person.2"
+        }
+    }
+}
+
+/// Navigation target recording the originating task row/cell before jumping to `通讯录`.
+struct FocalTaskReturnTarget: Identifiable, Equatable, Sendable {
+    let table: String
+    let mode: FocalMacComplexityMode
+    let rowID: RowID
+    let columnID: ColumnID?
+    let taskTitle: String
+
+    init(
+        table: String = FocalMTableIdentifiers.primaryTableID,
+        mode: FocalMacComplexityMode,
+        rowID: RowID,
+        columnID: ColumnID? = nil,
+        taskTitle: String
+    ) {
+        self.table = table
+        self.mode = mode
+        self.rowID = rowID
+        self.columnID = columnID
+        let trimmed = taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.taskTitle = trimmed.isEmpty ? rowID.rawValue : trimmed
+    }
+
+    var id: String {
+        "\(table)|\(mode.rawValue)|\(rowID.rawValue)|\(columnID?.rawValue ?? "")"
+    }
+}
+
 /// Dual complexity mode mapped directly to `focal.mtable` preset `ViewID`s.
 enum FocalMacComplexityMode: String, CaseIterable, Identifiable, Sendable {
     case lightList
@@ -143,6 +193,15 @@ enum FocalMacComplexityMode: String, CaseIterable, Identifiable, Sendable {
         case FocalMTableColumns.email: return 176
         case FocalMTableColumns.geo: return 148
         case FocalMTableColumns.isPrivate: return 68
+        case FocalMTableColumns.contactUID: return 156
+        case FocalMTableColumns.contactName: return 132
+        case FocalMTableColumns.contactHandle: return 120
+        case FocalMTableColumns.contactRole: return 120
+        case FocalMTableColumns.contactDept: return 128
+        case FocalMTableColumns.contactPhone: return 132
+        case FocalMTableColumns.contactEmail: return 188
+        case FocalMTableColumns.contactStatus: return 84
+        case FocalMTableColumns.contactRemark: return 220
         default: return 120
         }
     }

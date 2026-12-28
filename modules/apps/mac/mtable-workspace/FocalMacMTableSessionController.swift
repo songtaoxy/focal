@@ -18,24 +18,33 @@ final class FocalMacMTableSessionController: ObservableObject {
     }()
 
     @Published private(set) var mode: FocalMacComplexityMode
+    @Published var activeTab: FocalMacSheetTab = .tasks
     @Published private(set) var renderedSnapshot: DatasetSnapshot
+    @Published private(set) var contactsSnapshot: DatasetSnapshot
     @Published private(set) var hierarchyContext: HierarchyTreeRenderContext
     @Published private(set) var summary: FocalWeightedProgressSummary = .init()
     @Published private(set) var collapsedRowIDs: Set<RowID> = []
     @Published var selectedRowID: RowID?
     @Published var selectedColumnID: ColumnID?
+    @Published var contactsSelectedRowID: RowID?
+    @Published var contactsSelectedColumnID: ColumnID?
+    @Published var returnStack: [FocalTaskReturnTarget] = []
     /// Decoupled right inspector visibility; selecting or double-clicking a grid cell never flips this on.
     @Published var isInspectorPresented: Bool = false
     @Published var isSyncing: Bool = false
     @Published var lastSyncNote: String?
     @Published var errorMessage: String?
     @Published private(set) var renderRevision: UInt64 = 0
+    @Published private(set) var contactsRenderRevision: UInt64 = 0
     @Published private(set) var rowCount: Int = 0
     @Published var activeVaultRootURL: URL?
 
     var syncCoordinator: VaultSyncCoordinator?
+    var contactsStore: PackageStore?
     var baseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
+    var contactsBaseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
     var sourceRevision: UInt64 = 0
+    var contactsSourceRevision: UInt64 = 0
     private var childIDsByParent: [RowID: [RowID]] = [:]
 
     init() {
@@ -45,6 +54,9 @@ final class FocalMacMTableSessionController: ObservableObject {
         let schema = TableSchema(columns: initialMode.visibleColumns)
         let base = BaseArenaSnapshot(datasetID: FocalMTableIdentifiers.tasksDatasetID, generation: 0, schema: schema, rows: [])
         self.renderedSnapshot = DatasetSnapshot(base: base, schema: schema)
+        let contactsSchema = FocalMTableSchemaBootstrap.contactsSchema
+        let contactsBase = BaseArenaSnapshot(datasetID: FocalMTableIdentifiers.contactsDatasetID, generation: 0, schema: contactsSchema, rows: [])
+        self.contactsSnapshot = DatasetSnapshot(base: contactsBase, schema: contactsSchema)
         self.hierarchyContext = HierarchyTreeRenderContext(isTreeMode: true, treeColumnIndex: 1, rowsByIndex: [:], collapsedRowIDs: [])
     }
 
@@ -140,6 +152,35 @@ final class FocalMacMTableSessionController: ObservableObject {
     }
 
     func dismissError() { errorMessage = nil }
+
+    func applyContactsSnapshot(
+        _ snapshot: DatasetSnapshot,
+        rows: [(id: RowID, rawCells: [ColumnID: String?])],
+        sourceRevision: UInt64
+    ) {
+        contactsBaseRows = rows
+        contactsSourceRevision = sourceRevision
+        contactsSnapshot = snapshot
+        contactsRenderRevision &+= 1
+    }
+
+    func resetContactsState() {
+        let contactsSchema = FocalMTableSchemaBootstrap.contactsSchema
+        let contactsBase = BaseArenaSnapshot(datasetID: FocalMTableIdentifiers.contactsDatasetID, generation: 0, schema: contactsSchema, rows: [])
+        contactsStore = nil
+        contactsBaseRows = []
+        contactsSourceRevision = 0
+        contactsSnapshot = DatasetSnapshot(base: contactsBase, schema: contactsSchema)
+        contactsSelectedRowID = nil
+        contactsSelectedColumnID = nil
+        returnStack = []
+        activeTab = .tasks
+        contactsRenderRevision &+= 1
+    }
+
+    func bumpTaskRenderRevision() {
+        renderRevision &+= 1
+    }
 
     func rebuildProjection() {
         let projection = FocalMacMTableProjectionBuilder.build(

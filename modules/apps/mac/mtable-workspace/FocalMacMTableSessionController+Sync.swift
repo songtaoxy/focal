@@ -15,6 +15,7 @@ extension FocalMacMTableSessionController {
             syncCoordinator = nil
             activeVaultRootURL = nil
             baseRows = []
+            resetContactsState()
             rebuildProjection()
             return
         }
@@ -31,6 +32,7 @@ extension FocalMacMTableSessionController {
             let snap = await coord.store.snapshot
             baseRows = LegacyPackageReader.snapshotRows(snap)
             sourceRevision = snap.token.revision
+            await loadContactsStore(vaultRootURL: nextURL)
             lastSyncNote = "已同步 \(baseRows.count) 条（新增 \(report.insertedCount) / 更新 \(report.updatedCount)）"
             rebuildProjection()
         } catch {
@@ -99,6 +101,7 @@ extension FocalMacMTableSessionController {
             let coord = try await FocalMacVaultCaptureBridge.shared.reopenCoordinator(for: vaultURL)
             syncCoordinator = coord
             await reloadFromStore(coord)
+            await loadContactsStore(vaultRootURL: vaultURL, forceReopen: true)
             lastSyncNote = note
         } catch {
             errorMessage = "重开 focal.mtable 失败：\(error.localizedDescription)"
