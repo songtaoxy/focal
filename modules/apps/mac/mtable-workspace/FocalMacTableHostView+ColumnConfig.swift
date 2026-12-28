@@ -86,6 +86,13 @@ extension FocalMacTableHostView.Coordinator {
                 state.collapsedGroupKeys.removeAll()
                 state.currentPage = 0
             }
+        case .moveColumnLeft, .moveColumnRight:
+            controller.moveColumn(
+                tableID: tableID,
+                columnID: column.id,
+                offset: action == .moveColumnLeft ? -1 : 1,
+                visibleColumnIDs: snapshot.schema.columns.map(\.id)
+            )
         case .toggleFreezeColumn:
             if column.typeID == .reference {
                 presentReferenceColumnConfigDialog(tableID: tableID, column: column)

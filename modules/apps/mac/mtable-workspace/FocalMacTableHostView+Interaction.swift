@@ -19,7 +19,7 @@ extension FocalMacTableHostView.Coordinator {
             return
         }
         if coord.row == 0 {
-            _ = handleHeaderSortClick(coord: coord, event: event)
+            _ = beginHeaderDragOrSort(coord: coord, event: event)
             return
         }
         guard let rowID = snapshot.rowID(at: coord.row - 1),
