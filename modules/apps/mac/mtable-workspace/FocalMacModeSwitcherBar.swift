@@ -1,5 +1,6 @@
 #if os(macOS)
 import FocalDesign
+import FocalVaultBridge
 import MTableSurface
 import MTableWorkbench
 import SwiftUI
@@ -16,6 +17,19 @@ struct FocalMacMTableWorkspacePane: View {
             snapshot: controller.renderedSnapshot,
             hierarchyContext: controller.hierarchyContext
         )
+        let activeKind = controller.activeSheetDescriptor?.kind ?? FocalSheetKind.resolve(tableID: controller.activeTableID)
+        let isTasksSheet = (activeKind == .tasks)
+        let isContactsSheet = (activeKind == .contacts)
+        let activeState = controller.sheetState(for: controller.activeTableID)
+        let activeSnapshot = isTasksSheet
+            ? projected.snapshot
+            : (isContactsSheet ? controller.contactsSnapshot : (activeState?.snapshot ?? controller.activeSheetSnapshot ?? controller.renderedSnapshot))
+        let activeHierarchy = isTasksSheet
+            ? projected.hierarchyContext
+            : HierarchyTreeRenderContext(isTreeMode: false, treeColumnIndex: 0, rowsByIndex: [:], collapsedRowIDs: [])
+        let activeRevision = isTasksSheet
+            ? controller.renderRevision
+            : (isContactsSheet ? controller.contactsRenderRevision : (activeState?.renderRevision ?? controller.sheetRenderRevision))
         VStack(spacing: 0) {
             if let error = controller.errorMessage ?? baselineController.errorMessage {
                 errorBanner(text: error) {
@@ -24,19 +38,17 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
-            if controller.activeTab == .tasks {
+            if isTasksSheet {
                 FocalMacBatchActionBar(controller: controller)
             }
             FocalMacTableHostView(
                 controller: controller,
-                snapshotOverride: controller.activeTab == .tasks ? projected.snapshot : controller.contactsSnapshot,
-                hierarchyOverride: controller.activeTab == .tasks
-                    ? projected.hierarchyContext
-                    : HierarchyTreeRenderContext(isTreeMode: false, treeColumnIndex: 0, rowsByIndex: [:], collapsedRowIDs: []),
-                baselineOverlay: (controller.activeTab == .tasks && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
-                overlayRevision: controller.activeTab == .tasks ? baselineController.overlayRevision : 0,
-                sheetTab: controller.activeTab,
-                revisionOverride: controller.activeTab == .tasks ? controller.renderRevision : controller.contactsRenderRevision
+                snapshotOverride: activeSnapshot,
+                hierarchyOverride: activeHierarchy,
+                baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
+                overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
+                sheetTab: isContactsSheet ? .contacts : .tasks,
+                revisionOverride: activeRevision
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -105,18 +117,19 @@ struct FocalMacModeSwitcherCapsule: View {
             )
             .help("切换轻量清单 / 项目工程视图模式")
 
-            if controller.activeTab == .contacts, controller.currentReturnTarget != nil {
+            if controller.currentReturnTarget != nil {
                 FocalMacReturnTaskCapsule(controller: controller)
             }
         }
     }
 
     private func modeCapsule(_ item: FocalMacComplexityMode) -> some View {
-        let isActive = (controller.activeTab == .tasks && controller.mode == item)
+        let isTasksActive = (controller.activeTableID == FocalMTableIdentifiers.primaryTableID)
+        let isActive = (isTasksActive && controller.mode == item)
         return Button {
             controller.switchMode(item)
-            if controller.activeTab != .tasks {
-                controller.switchTab(.tasks)
+            if !isTasksActive {
+                controller.switchSheet(to: FocalMTableIdentifiers.primaryTableID)
             }
         } label: {
             Label(item.title, systemImage: item.iconName)
