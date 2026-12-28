@@ -15,6 +15,7 @@ extension FocalMacMTableSessionController {
             syncCoordinator = nil
             activeVaultRootURL = nil
             baseRows = []
+            graphIndexService.reset()
             resetSheetCatalogState()
             rebuildProjection()
             return
@@ -35,6 +36,7 @@ extension FocalMacMTableSessionController {
             sourceRevision = snap.token.revision
             recordPrimarySheetState(snapshot: snap, rows: baseRows, sourceRevision: sourceRevision)
             await loadSheetCatalog(vaultRootURL: nextURL)
+            syncGraphIndex()
             lastSyncNote = "已同步 \(baseRows.count) 条（新增 \(report.insertedCount) / 更新 \(report.updatedCount)）"
             rebuildProjection()
         } catch {
@@ -105,6 +107,7 @@ extension FocalMacMTableSessionController {
             tableStores[FocalMTableIdentifiers.primaryTableID] = await coord.store
             await reloadFromStore(coord)
             await loadSheetCatalog(vaultRootURL: vaultURL, forceReopen: true)
+            syncGraphIndex()
             lastSyncNote = note
         } catch {
             errorMessage = "重开 focal.mtable 失败：\(error.localizedDescription)"
@@ -129,6 +132,7 @@ extension FocalMacMTableSessionController {
         baseRows = LegacyPackageReader.snapshotRows(snap)
         sourceRevision = snap.token.revision
         recordPrimarySheetState(snapshot: snap, rows: baseRows, sourceRevision: sourceRevision)
+        syncGraphIndexTable(FocalMTableIdentifiers.primaryTableID)
         rebuildProjection()
     }
 

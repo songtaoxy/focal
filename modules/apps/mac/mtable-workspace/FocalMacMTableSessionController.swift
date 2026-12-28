@@ -52,6 +52,7 @@ final class FocalMacMTableSessionController: ObservableObject {
     @Published var activeVaultRootURL: URL?
 
     var syncCoordinator: VaultSyncCoordinator?
+    let graphIndexService = FocalMacGraphIndexService()
     var tableStores: [String: PackageStore] = [:]
     var baseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
     var contactsBaseRows: [(id: RowID, rawCells: [ColumnID: String?])] = []
