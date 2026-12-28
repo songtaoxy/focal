@@ -11,6 +11,7 @@ extension FocalMacTableHostView.Coordinator {
         let pt = surfaceView.convert(event.locationInWindow, from: nil)
         surfaceView.window?.makeFirstResponder(surfaceView)
         commitAndEndInlineEdit(save: true)
+        dismissActiveFieldPopover()
         guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY),
               coord.row >= 1,
               let rowID = snapshot.rowID(at: coord.row - 1),
@@ -45,6 +46,7 @@ extension FocalMacTableHostView.Coordinator {
     }
 
     func handleRightClick(_ event: NSEvent) {
+        dismissActiveFieldPopover()
         let pt = surfaceView.convert(event.locationInWindow, from: nil)
         guard let coord = geometry.hitTest(viewportX: pt.x, viewportY: pt.y, scrollX: scrollX, scrollY: scrollY),
               coord.row >= 1,
@@ -108,6 +110,9 @@ extension FocalMacTableHostView.Coordinator {
 
     func beginEdit(coord: CellCoordinate, rowID: RowID, column: ColumnDefinition, screenFrame: CGRect) {
         guard !column.isReadOnly else { return }
+        if presentFieldPopoverIfNeeded(coord: coord, rowID: rowID, column: column, screenFrame: screenFrame) {
+            return
+        }
         let initial = controller.rawValue(rowID: rowID, columnID: column.id)
         editingTarget = (rowID, column.id)
         let rect = GridRect(x: screenFrame.minX, y: screenFrame.minY, width: max(80, screenFrame.width), height: max(24, screenFrame.height))

@@ -24,7 +24,9 @@ import Foundation
 import FocalCore
 import FocalVaultBridge
 import MTableKernel
+import MTableLayout
 import MTableMacWorkbench
+import MTableSurface
 import VellumKernel
 import VellumLite
 
@@ -219,7 +221,100 @@ func runAll() async throws {
     let toolRes = handlers.openWithTool?(yamlFile, sampleVal)
     expect(toolRes?.isWarning == true, "openWithTool with missing app must degrade cleanly")
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2)")
+    // 7. Native field editor popovers (date, dateTime, singleSelect, multiSelect, phone, email, geoLocation)
+    let palette = SurfacePalette.preset(.baici)
+    let datePopover = WorkspaceDatePickerPopover(initialRaw: "2026-12-28", includeTime: false, palette: palette, onCommit: { _ in })
+    datePopover.loadView()
+    expect(datePopover.currentInputValue.contains("2026-12-28"), "date popover must parse initial YYYY-MM-DD value")
+
+    let dateTimePopover = WorkspaceDatePickerPopover(initialRaw: "2026-12-28 14:30", includeTime: true, palette: palette, onCommit: { _ in })
+    dateTimePopover.loadView()
+    expect(dateTimePopover.currentInputValue.contains("2026-12-28") && dateTimePopover.currentInputValue.contains("14:30"), "dateTime popover must preserve date and time")
+
+    let schemaCols = Dictionary(uniqueKeysWithValues: FocalMTableSchemaBootstrap.tasksSchema.columns.map { ($0.id, $0) })
+    let kindCol = schemaCols[FocalMTableColumns.kind]!
+    let singleSelectPopover = WorkspaceSelectOptionsPopover(isMultiSelect: false, options: kindCol.options, selected: ["task+clip"], palette: palette, onCommitSelection: { _ in })
+    singleSelectPopover.loadView()
+    expect(singleSelectPopover.currentSelection == ["task+clip"], "singleSelect popover must keep task+clip selection")
+
+    let parsedTags = WorkspaceSelectOptionsPopover.parseSelection(raw: "alpha, beta, alpha")
+    expect(parsedTags == ["alpha", "beta"], "multiSelect parseSelection must trim and deduplicate comma-separated tags")
+    expect(WorkspaceSelectOptionsPopover.formatSelection(parsedTags, isMultiSelect: true) == "alpha, beta", "multiSelect formatSelection must emit comma-separated string")
+    let multiSelectPopover = WorkspaceSelectOptionsPopover(isMultiSelect: true, options: parsedTags.map { SelectOption(id: $0, label: $0, color: .slate) }, selected: parsedTags, palette: palette, onCreateOption: { _, _ in }, onCommitSelection: { _ in })
+    multiSelectPopover.loadView()
+    expect(multiSelectPopover.currentSelection == ["alpha", "beta"], "multiSelect popover must reflect initial selections")
+
+    let phonePopover = WorkspacePhoneActionPopover(initialRaw: "13800138000", startInEditMode: false, onCommit: { _ in })
+    phonePopover.loadView()
+    let emailPopover = WorkspaceEmailActionPopover(initialRaw: "dev@example.com", startInEditMode: false, onCommit: { _ in })
+    emailPopover.loadView()
+    let geoPopover = WorkspaceGeoLocationPopover(initialRaw: "上海", onCommit: { _ in })
+    geoPopover.loadView()
+
+    // 8. Column width defaults (P1 columns), 56pt floor, per-mode persistence, reset, and resize hit-test
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.taskType) == 92, "col_task_type default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.members) == 156, "col_members default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.tags) == 152, "col_tags default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.dependsOn) == 164, "col_depends_on default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.summary) == 240, "col_summary default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.blockedReason) == 180, "col_blocked_reason default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.actualStart) == 148, "col_actual_start default width must be explicit")
+    expect(FocalMacComplexityMode.defaultWidth(for: FocalMTableColumns.remMin) == 88, "col_rem_min default width must be explicit")
+    expect(FocalMacComplexityMode.clampColumnWidth(12) == 56, "column width clamp must enforce 56pt floor")
+    expect(FocalMacComplexityMode.clampColumnWidth(1200) == 800, "column width clamp must enforce 800pt ceiling")
+
+    let widthSuiteName = "com.focal.app.r3test.widths.\(UUID().uuidString)"
+    let widthDefaults = UserDefaults(suiteName: widthSuiteName)!
+    defer { widthDefaults.removePersistentDomain(forName: widthSuiteName) }
+
+    FocalMacComplexityMode.saveCustomColumnWidths([FocalMTableColumns.title: 360, FocalMTableColumns.status: 20], for: .lightList, defaults: widthDefaults)
+    FocalMacComplexityMode.saveCustomColumnWidths([FocalMTableColumns.title: 420], for: .projectEng, defaults: widthDefaults)
+    let loadedLight = FocalMacComplexityMode.loadCustomColumnWidths(for: .lightList, defaults: widthDefaults)
+    let loadedEng = FocalMacComplexityMode.loadCustomColumnWidths(for: .projectEng, defaults: widthDefaults)
+    expect(loadedLight[FocalMTableColumns.title] == 360, "lightList custom title width must persist")
+    expect(loadedLight[FocalMTableColumns.status] == 56, "persisted column width below 56pt must clamp to 56pt")
+    expect(loadedEng[FocalMTableColumns.title] == 420, "projectEng custom title width must stay isolated from lightList")
+    var resetLight = loadedLight
+    resetLight.removeValue(forKey: FocalMTableColumns.title)
+    FocalMacComplexityMode.saveCustomColumnWidths(resetLight, for: .lightList, defaults: widthDefaults)
+    expect(FocalMacComplexityMode.resolvedWidth(for: FocalMTableColumns.title, customWidths: FocalMacComplexityMode.loadCustomColumnWidths(for: .lightList, defaults: widthDefaults)) == 280, "resetting column width must restore default")
+
+    let resizedColSizes = lightProj.snapshot.schema.columns.map {
+        FocalMacComplexityMode.resolvedWidth(for: $0.id, customWidths: loadedLight)
+    }
+    let resizeGeometry = GridGeometryIndex(
+        rows: PrefixSumAxis(sizes: [32.0, 34.0, 34.0]),
+        columns: PrefixSumAxis(sizes: resizedColSizes),
+        frozenRowCount: 1,
+        frozenColumnCount: 2,
+        backingScale: 2.0
+    )
+    let hitCol0 = resizeGeometry.hitTestColumnResizeBoundary(viewportX: 56.0, viewportY: 16.0, scrollX: 0)
+    expect(hitCol0 == 0, "hitTestColumnResizeBoundary must hit trailing edge of resized col 0 (56pt)")
+    let hitCol1 = resizeGeometry.hitTestColumnResizeBoundary(viewportX: 56.0 + 360.0, viewportY: 16.0, scrollX: 0)
+    expect(hitCol1 == 1, "hitTestColumnResizeBoundary must hit trailing edge of resized col 1 (416pt)")
+    let hitBodyMiss = resizeGeometry.hitTestColumnResizeBoundary(viewportX: 56.0, viewportY: 60.0, scrollX: 0)
+    expect(hitBodyMiss == nil, "hitTestColumnResizeBoundary must ignore body rows below header")
+
+    // 9. Inspector visibility state machine regression (decoupled from selectedRowID)
+    let session = FocalMacMTableSessionController()
+    expect(session.isInspectorPresented == false, "inspector must start collapsed")
+    session.toggleInspector()
+    expect(session.isInspectorPresented == false && session.selectedRowID == nil, "opening inspector with empty table must remain closed")
+    FocalMacVaultCaptureBridge.shared.testCoordinator = coord
+    await session.attach(vaultRootPath: root.path)
+    expect(session.rowCount == 4, "session must load 4 rows (2 lightweight + 2 markdown) via attach (got \(session.rowCount), err=\(session.errorMessage ?? "nil"))")
+    expect(session.isInspectorPresented == false, "attaching vault must not auto-open inspector")
+    session.toggleInspector()
+    expect(session.isInspectorPresented == true && session.selectedRowID == session.renderedSnapshot.rowID(at: 0), "first inspector open must auto-focus row 0")
+    let preservedRowID = session.selectedRowID
+    session.toggleInspector()
+    expect(session.isInspectorPresented == false && session.selectedRowID == preservedRowID, "closing inspector must preserve selectedRowID")
+    session.selectedRowID = childRowID
+    session.toggleInspector()
+    expect(session.isInspectorPresented == true && session.selectedRowID == childRowID, "re-opening inspector must preserve valid selection")
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK)")
 }
 
 await MainActor.run {
@@ -233,6 +328,29 @@ SDK_PATH="$(xcrun --show-sdk-path)"
 ARCH="$(uname -m)"
 TARGET="${ARCH}-apple-macosx15.0"
 
+cat > "${WORK_DIR}/SessionTestShims.swift" <<'SWIFT'
+import FocalCore
+import FocalVaultBridge
+import Foundation
+import MTableKernel
+
+@MainActor
+final class FocalMacVaultCaptureBridge {
+    static let shared = FocalMacVaultCaptureBridge()
+    var testCoordinator: VaultSyncCoordinator?
+    func bind(controller: FocalMacMTableSessionController) {}
+    func unbind(controller: FocalMacMTableSessionController) {}
+    func coordinator(for url: URL) async throws -> VaultSyncCoordinator {
+        guard let testCoordinator else { fatalError("Missing testCoordinator in CLT harness") }
+        return testCoordinator
+    }
+    func reopenCoordinator(for url: URL) async throws -> VaultSyncCoordinator {
+        guard let testCoordinator else { fatalError("Missing testCoordinator in CLT harness") }
+        return testCoordinator
+    }
+}
+SWIFT
+
 swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$TARGET" \
   -I "$MODULES_OUT" \
   -L "$BUILD_ROOT" \
@@ -242,9 +360,11 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   -framework AppKit -framework SwiftUI -framework CryptoKit -framework Foundation -lsqlite3 \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableModels.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableProjectionBuilder.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/ExternalEditorLauncher.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalSourceDrawerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/source-editor/FocalEntityPopoverBridge.swift" \
+  "${WORK_DIR}/SessionTestShims.swift" \
   "${WORK_DIR}/main.swift" \
   -o "${WORK_DIR}/r3_mac_test"
 
