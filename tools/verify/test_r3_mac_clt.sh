@@ -22,6 +22,7 @@ cat > "${WORK_DIR}/main.swift" <<'SWIFT'
 import AppKit
 import Foundation
 import FocalCore
+import FocalDesign
 import FocalVaultBridge
 import MTableKernel
 import MTableLayout
@@ -555,7 +556,62 @@ func runAll() async throws {
     let groupProj = FocalMacMTableProjectionBuilder.build(rows: dagRows, mode: .projectEng, collapsedRowIDs: [], revision: 13, workbenchState: groupWB)
     expect(!groupProj.groupHeadersByRowIndex.isEmpty && groupProj.groupCounts.count == 4 && !groupProj.hierarchyContext.isTreeMode, "groupBy projection must produce group headers/counts and disable tree connector lines")
 
-    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK)")
+    // 14. P6 multi-view canvas host, view switching, kanban drag / calendar move writeback & inspector open
+    let mvModes: [WorkspaceActiveViewMode] = [.grid, .board, .gallery, .calendar, .chart]
+    let mvCanvas = WorkspaceMultiViewCanvas(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
+    for mvMode in mvModes {
+        msSession.mutateActiveWorkbenchState { $0.viewMode = mvMode }
+        expect(msSession.activeWorkbenchState().viewMode == mvMode, "viewMode must switch to \(mvMode.rawValue)")
+        if mvMode != .grid {
+            mvCanvas.update(
+                snapshot: groupProj.snapshot,
+                mode: mvMode,
+                groupByColumnID: FocalMTableColumns.status,
+                frozenHeader: false,
+                palette: .preset(.baici),
+                isLocked: false
+            )
+        }
+    }
+    msSession.mutateActiveWorkbenchState { $0.viewMode = .grid }
+    expect(FocalMacMultiViewActionBridge.resolveKanbanTargetValue(laneKey: "__EMPTY__", lanes: []) == nil, "empty lane sentinel must map to nil")
+    expect(FocalMacMultiViewActionBridge.resolveKanbanTargetValue(laneKey: "doing", lanes: []) == "doing", "kanban lane raw value must pass through")
+    let sampleLane = KanbanLane(key: "lane_done", rawValue: "done", label: "已完成", cards: [], isEmptyLane: false, acceptsDrop: true, readOnlyReason: nil, forbiddenReason: nil)
+    expect(FocalMacMultiViewActionBridge.resolveKanbanTargetValue(laneKey: "lane_done", lanes: [sampleLane]) == "done", "kanban lane lookup must prefer projection rawValue")
+    expect(FocalMacMultiViewActionBridge.shiftedDateString(raw: "2026-12-28", deltaDays: 5) == "2027-01-02", "calendar date shift must handle year rollover")
+    expect(FocalMacMultiViewActionBridge.shiftedDateString(raw: "2026-12-28T09:30:00Z", deltaDays: -2) == "2026-12-26T09:30:00Z", "calendar date shift must preserve ISO time suffix")
+    let statusColID = ColumnID("col_stage")
+    let dateColID = ColumnID("col_start")
+    let mvSchema = TableSchema(columns: [
+        ColumnDefinition(id: FocalSheetCatalogDefaults.primaryTitleColumnID, name: "标题", typeID: .text, isPrimary: true),
+        ColumnDefinition(id: statusColID, name: "阶段", typeID: .singleSelect, options: [SelectOption(id: "todo", label: "todo"), SelectOption(id: "doing", label: "doing")]),
+        ColumnDefinition(id: dateColID, name: "日期", typeID: .date)
+    ])
+    guard let mvSheet = await msSession.createSheet(title: "多视图测试", schema: mvSchema) else {
+        fatalError("createSheet for P6 multiview test failed")
+    }
+    let addedCol = await msSession.addColumn(tableID: mvSheet.id, name: "备注", typeID: .text)
+    expect(addedCol && msSession.currentTableSchema(for: mvSheet.id).columns.count == 4, "SchemaOps addColumn must persist new column")
+    let mvNewCells = FocalMacMultiViewActionBridge.makeNewRowCells(tableID: mvSheet.id, schema: mvSchema, title: "看板卡片", extraCells: [statusColID: "todo", dateColID: "2026-12-28"])
+    guard let mvRowID = await msSession.insertTableRow(tableID: mvSheet.id, rawCells: mvNewCells) else {
+        fatalError("insertTableRow for P6 multiview test failed")
+    }
+    let kanbanMoved = await msSession.setTableCellValue(tableID: mvSheet.id, rowID: mvRowID, columnID: statusColID, value: "doing")
+    expect(kanbanMoved, "kanban drag writeback must succeed")
+    expect(msSession.rawValue(tableID: mvSheet.id, rowID: mvRowID, columnID: statusColID) == "doing", "kanban drag writeback must update row value")
+    let movedDate = FocalMacMultiViewActionBridge.shiftedDateString(raw: msSession.rawValue(tableID: mvSheet.id, rowID: mvRowID, columnID: dateColID), deltaDays: 3)
+    expect(movedDate == "2026-12-31", "calendar shift must produce 2026-12-31")
+    let calendarMoved = await msSession.setTableCellValue(tableID: mvSheet.id, rowID: mvRowID, columnID: dateColID, value: movedDate)
+    expect(calendarMoved, "calendar move writeback must succeed")
+    FocalMacMultiViewActionBridge.openRecord(rowID: mvRowID, tableID: mvSheet.id, controller: msSession)
+    expect(msSession.isInspectorPresented && msSession.selectedRowID == mvRowID, "card click must open record inspector for clicked row")
+    msSession.isInspectorPresented = false
+    if let mvSnap = msSession.snapshot(for: mvSheet.id) {
+        mvCanvas.update(snapshot: mvSnap, mode: .board, groupByColumnID: statusColID, frozenHeader: false, palette: .preset(.yemo), isLocked: false)
+        mvCanvas.update(snapshot: mvSnap, mode: .calendar, groupByColumnID: statusColID, frozenHeader: false, palette: .preset(.baici), isLocked: false)
+    }
+
+    print("PASS: r3_mac_clt (zero_md=OK, presets=2, lazy_md=OK, yaml_lossless_bom=OK, fallback=OK, bookmarks=2, popovers=OK, col_resize=OK, inspector_fsm=OK, toolbar_cfg=OK, batch_ops=OK, multisheet_p1=OK, graph_p3=OK, viewstore_p4=OK, multiview_p6=OK)")
 }
 
 await MainActor.run {
@@ -571,9 +627,14 @@ TARGET="${ARCH}-apple-macosx15.0"
 
 cat > "${WORK_DIR}/SessionTestShims.swift" <<'SWIFT'
 import FocalCore
+import FocalDesign
 import FocalVaultBridge
 import Foundation
 import MTableKernel
+
+enum FocalDonutDefaults {
+    static let themePresetUserDefaultsKey = "com.focal.app.theme.preset.v1"
+}
 
 @MainActor
 final class FocalMacVaultCaptureBridge {
@@ -595,7 +656,7 @@ SWIFT
 swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$TARGET" \
   -I "$MODULES_OUT" \
   -L "$BUILD_ROOT" \
-  -lFocalVaultBridge -lFocalCore \
+  -lFocalVaultBridge -lFocalDesign -lFocalCore \
   -lMTableMacWorkbench -lMTableWorkbench -lMTableSurface -lMTableLayout -lMTableKernel \
   -lVellumLite -lVellumDesign -lVellumKernel \
   -framework AppKit -framework SwiftUI -framework CryptoKit -framework Foundation -lsqlite3 \
@@ -611,6 +672,10 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Sheets.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+SheetOps.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Contacts.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+SchemaOps.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Workbench.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost+Support.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacGraphIndexService.swift" \
   "${REPO_ROOT}/modules/apps/shared/record-form/FocalRecordFormPeoplePickerView.swift" \
   "${REPO_ROOT}/modules/apps/mac/settings/FocalToolbarConfiguration.swift" \

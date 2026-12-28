@@ -35,8 +35,16 @@ struct FocalMacRecordInspectorView: View {
     }
 
     var body: some View {
+        let isTasksSheet = (controller.activeTableID == FocalMTableIdentifiers.primaryTableID)
         Group {
-            if controller.activeSyncCoordinator == nil {
+            if !isTasksSheet {
+                FocalMacGenericRecordSummaryView(
+                    controller: controller,
+                    tableID: controller.activeTableID,
+                    rowID: rowID,
+                    onClose: onClose
+                )
+            } else if controller.activeSyncCoordinator == nil {
                 VStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("正在准备记录检查器…")
@@ -84,7 +92,8 @@ struct FocalMacRecordInspectorView: View {
         .frame(minWidth: 340, idealWidth: 380, maxWidth: 460, maxHeight: .infinity)
         .background(FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
         .task(id: attachKey) {
-            guard let coord = controller.activeSyncCoordinator else { return }
+            guard controller.activeTableID == FocalMTableIdentifiers.primaryTableID,
+                  let coord = controller.activeSyncCoordinator else { return }
             await bridge.attach(
                 rowID: rowID,
                 coordinator: coord,
