@@ -5,12 +5,13 @@ import MTableSurface
 import MTableWorkbench
 import SwiftUI
 
-/// Composite desktop MTable workspace pane connecting the main top toolbar directly
-/// to the virtualized `MTableSurfaceView` header (zero persistent intermediate bars),
-/// showing only dismissible error banners and hosting the rollup/sync footer.
+/// Composite desktop MTable workspace pane connecting the main top toolbar to
+/// a single controlled domain workbench bar (`apple-native-design` <=1 row) and
+/// the virtualized `MTableSurfaceView`, plus dismissible error banners and footer.
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
     @ObservedObject var baselineController: FocalMacBaselineController
+    @State private var showViewTabStrip = false
 
     var body: some View {
         let projected = baselineController.buildFilteredProjection(
@@ -21,15 +22,22 @@ struct FocalMacMTableWorkspacePane: View {
         let isTasksSheet = (activeKind == .tasks)
         let isContactsSheet = (activeKind == .contacts)
         let activeState = controller.sheetState(for: controller.activeTableID)
-        let activeSnapshot = isTasksSheet
+        let rawSnapshot = isTasksSheet
             ? projected.snapshot
             : (isContactsSheet ? controller.contactsSnapshot : (activeState?.snapshot ?? controller.activeSheetSnapshot ?? controller.renderedSnapshot))
-        let activeHierarchy = isTasksSheet
+        let rawHierarchy = isTasksSheet
             ? projected.hierarchyContext
             : HierarchyTreeRenderContext(isTreeMode: false, treeColumnIndex: 0, rowsByIndex: [:], collapsedRowIDs: [])
-        let activeRevision = isTasksSheet
+        let wbProjection = controller.projectActiveSheet(
+            tableID: controller.activeTableID,
+            baseSnapshot: rawSnapshot,
+            baseHierarchy: rawHierarchy,
+            isTasksSheet: isTasksSheet
+        )
+        let activeRevision = (isTasksSheet
             ? controller.renderRevision
-            : (isContactsSheet ? controller.contactsRenderRevision : (activeState?.renderRevision ?? controller.sheetRenderRevision))
+            : (isContactsSheet ? controller.contactsRenderRevision : (activeState?.renderRevision ?? controller.sheetRenderRevision)))
+            &+ controller.workbenchController.stateRevision
         VStack(spacing: 0) {
             if let error = controller.errorMessage ?? baselineController.errorMessage {
                 errorBanner(text: error) {
@@ -38,13 +46,22 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
+            FocalMacWorkbenchBarHost(
+                controller: controller,
+                totalRows: wbProjection.totalRows,
+                matchedRows: wbProjection.matchedRows,
+                visibleColumns: wbProjection.visibleColumns,
+                totalColumns: wbProjection.totalColumns,
+                showTabStrip: $showViewTabStrip
+            )
+            .frame(height: showViewTabStrip ? 62 : 34)
             if isTasksSheet {
                 FocalMacBatchActionBar(controller: controller)
             }
             FocalMacTableHostView(
                 controller: controller,
-                snapshotOverride: activeSnapshot,
-                hierarchyOverride: activeHierarchy,
+                snapshotOverride: wbProjection.snapshot,
+                hierarchyOverride: wbProjection.hierarchyContext,
                 baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
                 overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
                 sheetTab: isContactsSheet ? .contacts : .tasks,
