@@ -78,7 +78,7 @@ extension FocalMacMTableSessionController {
             await reloadFromStore(coord)
             lastSyncNote = "拖入同步：新增 \(report.insertedCount) · 更新 \(report.updatedCount)"
         } catch {
-            errorMessage = "拖入同步失败：\(error.localizedDescription)"
+            errorMessage = "拖入同步失败：\(FocalMacGroupRowSupport.formatError(error))"
         }
         isSyncing = false
     }
@@ -89,7 +89,7 @@ extension FocalMacMTableSessionController {
             _ = try await coord.applyMTableEdit(rowID: rowID, updates: updates, writeBackImmediately: true)
             await reloadFromStore(coord)
         } catch {
-            errorMessage = "写回失败：\(error.localizedDescription)"
+            errorMessage = "写回失败：\(FocalMacGroupRowSupport.formatError(error))"
         }
     }
 

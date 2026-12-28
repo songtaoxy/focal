@@ -22,6 +22,7 @@ struct FocalMacTableHostView: NSViewRepresentable {
     var widthMode: TableWidthMode = .fitWindow
     var tableStyle: TableVisualStyle = .grid
     var activeTableID: String = FocalMTableIdentifiers.primaryTableID
+    var groupHeadersOverride: [Int: GridGroupHeaderInfo]?
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(FocalDonutDefaults.themePresetUserDefaultsKey) private var themePresetRaw: String = FocalThemePreset.defaultPreset.rawValue
 
@@ -34,13 +35,15 @@ struct FocalMacTableHostView: NSViewRepresentable {
     func makeNSView(context: Context) -> HostContainerView {
         let container = HostContainerView(surfaceView: context.coordinator.surfaceView)
         context.coordinator.attach(to: container)
-        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID)
+        let groupHeaders = groupHeadersOverride ?? (sheetTab == .tasks ? controller.groupHeadersByRowIndex : [:])
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID, groupHeaders: groupHeaders)
         return container
     }
 
     func updateNSView(_ nsView: HostContainerView, context: Context) {
         context.coordinator.controller = controller
-        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID)
+        let groupHeaders = groupHeadersOverride ?? (sheetTab == .tasks ? controller.groupHeadersByRowIndex : [:])
+        context.coordinator.apply(snapshot: snapshotOverride ?? controller.renderedSnapshot, hierarchyContext: hierarchyOverride ?? controller.hierarchyContext, mode: controller.mode, colorScheme: colorScheme, themePreset: themePreset, revision: revisionOverride ?? controller.renderRevision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID, groupHeaders: groupHeaders)
     }
 
     final class UIDCopyIconOverlay: NSView {
@@ -129,7 +132,8 @@ struct FocalMacTableHostView: NSViewRepresentable {
         var rowDragAnchorRow: Int?
         var rowDragMarqueeRect: CGRect?
         var customColumnWidths: [ColumnID: Double]
-        var displayOptions: GridDisplayOptions { GridDisplayOptions(isThreeLineStyle: tableStyle == .threeLine, usesSyntheticHeader: true) }
+        var groupHeadersByRowIndex: [Int: GridGroupHeaderInfo] = [:]
+        var displayOptions: GridDisplayOptions { GridDisplayOptions(isThreeLineStyle: tableStyle == .threeLine, groupHeadersByRowIndex: FocalMacGroupRowSupport.shiftGroupHeaders(groupHeadersByRowIndex, offset: 1), usesSyntheticHeader: true) }
 
         init(controller: FocalMacMTableSessionController) {
             self.controller = controller
@@ -153,8 +157,8 @@ struct FocalMacTableHostView: NSViewRepresentable {
             container.onLayoutChange = { [weak self] in self?.handleLayoutResize() }
         }
 
-        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, themePreset: FocalThemePreset = .defaultPreset, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64, sheetTab: FocalMacSheetTab = .tasks, widthMode: TableWidthMode = .fitWindow, tableStyle: TableVisualStyle = .grid, activeTableID: String = FocalMTableIdentifiers.primaryTableID) {
-            applyHostState(snapshot: snapshot, hierarchyContext: hierarchyContext, mode: mode, colorScheme: colorScheme, themePreset: themePreset, revision: revision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID)
+        func apply(snapshot: DatasetSnapshot, hierarchyContext: HierarchyTreeRenderContext, mode: FocalMacComplexityMode, colorScheme: ColorScheme, themePreset: FocalThemePreset = .defaultPreset, revision: UInt64, baselineOverlay: BaselineOverlayContext?, overlayRevision: UInt64, sheetTab: FocalMacSheetTab = .tasks, widthMode: TableWidthMode = .fitWindow, tableStyle: TableVisualStyle = .grid, activeTableID: String = FocalMTableIdentifiers.primaryTableID, groupHeaders: [Int: GridGroupHeaderInfo] = [:]) {
+            applyHostState(snapshot: snapshot, hierarchyContext: hierarchyContext, mode: mode, colorScheme: colorScheme, themePreset: themePreset, revision: revision, baselineOverlay: baselineOverlay, overlayRevision: overlayRevision, sheetTab: sheetTab, widthMode: widthMode, tableStyle: tableStyle, activeTableID: activeTableID, groupHeaders: groupHeaders)
         }
 
         private func wireSurfaceCallbacks() {

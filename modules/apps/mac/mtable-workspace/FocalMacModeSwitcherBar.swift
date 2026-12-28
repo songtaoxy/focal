@@ -40,13 +40,6 @@ struct FocalMacMTableWorkspacePane: View {
             : (isContactsSheet ? controller.contactsRenderRevision : (activeState?.renderRevision ?? controller.sheetRenderRevision)))
             &+ controller.workbenchController.stateRevision
         VStack(spacing: 0) {
-            if let error = controller.errorMessage ?? baselineController.errorMessage {
-                errorBanner(text: error) {
-                    controller.dismissError()
-                    baselineController.dismissError()
-                }
-                Divider()
-            }
             Group {
                 if wbState.viewMode == .grid {
                     FocalMacTableHostView(
@@ -57,7 +50,8 @@ struct FocalMacMTableWorkspacePane: View {
                         overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
                         sheetTab: isContactsSheet ? .contacts : .tasks,
                         revisionOverride: activeRevision,
-                        widthMode: wbState.widthMode, tableStyle: wbState.tableStyle, activeTableID: controller.activeTableID
+                        widthMode: wbState.widthMode, tableStyle: wbState.tableStyle, activeTableID: controller.activeTableID,
+                        groupHeadersOverride: wbProjection.groupHeadersByRowIndex
                     )
                 } else {
                     FocalMacMultiViewHost(
@@ -71,7 +65,13 @@ struct FocalMacMTableWorkspacePane: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .bottom) { if isTasksSheet { FocalMacBatchActionBar(controller: controller) } }
+            .overlay(alignment: .top) {
+                let err = controller.errorMessage ?? baselineController.errorMessage
+                VStack(spacing: 6) {
+                    if let error = err { errorBanner(text: error) { controller.dismissError(); baselineController.dismissError() } }
+                    if isTasksSheet { FocalMacBatchActionBar(controller: controller, topPadding: err == nil ? 38 : 0) }
+                }
+            }
             .overlay {
                 if isTasksSheet && controller.rowCount > 0 && wbProjection.snapshot.rowCount == 0 {
                     FocalMacMTableEmptyStateView(controller: controller, actions: emptyStateActions)
@@ -124,7 +124,15 @@ struct FocalMacMTableWorkspacePane: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(FocalColorPalette.statusBlocked.color.opacity(0.10))
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FocalColorPalette.statusBlocked.color.opacity(0.10)))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(FocalColorPalette.statusBlocked.color.opacity(0.28), lineWidth: 0.75))
+        )
+        .shadow(color: Color.black.opacity(0.12), radius: 10, y: 4)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 }
 

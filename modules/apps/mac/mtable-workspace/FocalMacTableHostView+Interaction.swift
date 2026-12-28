@@ -22,6 +22,7 @@ extension FocalMacTableHostView.Coordinator {
             _ = beginHeaderDragOrSort(coord: coord, event: event)
             return
         }
+        if let info = groupHeaderInfo(atDisplayRow: coord.row) { handleSyntheticRowClick(info); return }
         guard let rowID = snapshot.rowID(at: coord.row - 1),
               coord.column < snapshot.schema.columns.count else {
             selection = nil
@@ -64,6 +65,7 @@ extension FocalMacTableHostView.Coordinator {
             presentColumnHeaderConfigPopover(column: snapshot.schema.columns[coord.column], screenFrame: screenCellFrame(for: coord))
             return
         }
+        if isSyntheticDataRow(coord.row - 1) { return }
         guard let rowID = snapshot.rowID(at: coord.row - 1) else { return }
         let column = snapshot.schema.columns[coord.column]
         if sheetTab == .contacts {
@@ -134,19 +136,18 @@ extension FocalMacTableHostView.Coordinator {
         }
         if sheetTab == .tasks, handleMultiSelectKeyDown(event) { return true }
         guard editingTarget == nil, let current = selection?.anchor else { return false }
-        let maxRow = max(1, snapshot.rowCount)
         let maxCol = max(0, snapshot.schema.columns.count - 1)
         switch event.keyCode {
-        case 126: moveSelection(to: CellCoordinate(row: max(1, current.row - 1), column: current.column)); return true
-        case 125: moveSelection(to: CellCoordinate(row: min(maxRow, current.row + 1), column: current.column)); return true
+        case 126: if let next = FocalMacGroupRowSupport.adjacentDataDisplayRow(from: current.row, step: -1, snapshot: snapshot, groupHeaders: groupHeadersByRowIndex, usesSyntheticHeader: true) { moveSelection(to: CellCoordinate(row: next, column: current.column)) }; return true
+        case 125: if let next = FocalMacGroupRowSupport.adjacentDataDisplayRow(from: current.row, step: 1, snapshot: snapshot, groupHeaders: groupHeadersByRowIndex, usesSyntheticHeader: true) { moveSelection(to: CellCoordinate(row: next, column: current.column)) }; return true
         case 123: moveSelection(to: CellCoordinate(row: current.row, column: max(0, current.column - 1))); return true
         case 124: moveSelection(to: CellCoordinate(row: current.row, column: min(maxCol, current.column + 1))); return true
         case 36:
-            guard current.row >= 1, let rowID = snapshot.rowID(at: current.row - 1), current.column < snapshot.schema.columns.count else { return false }
+            guard current.row >= 1, !isSyntheticDataRow(current.row - 1), let rowID = snapshot.rowID(at: current.row - 1), current.column < snapshot.schema.columns.count else { return false }
             beginEdit(coord: current, rowID: rowID, column: snapshot.schema.columns[current.column], screenFrame: screenCellFrame(for: current))
             return true
         case 49:
-            guard sheetTab == .tasks, current.row >= 1, let rowID = snapshot.rowID(at: current.row - 1) else { return false }
+            guard sheetTab == .tasks, current.row >= 1, !isSyntheticDataRow(current.row - 1), let rowID = snapshot.rowID(at: current.row - 1) else { return false }
             Task { [weak self] in await self?.controller.toggleRowDone(rowID: rowID) }
             return true
         default: return false
@@ -154,7 +155,7 @@ extension FocalMacTableHostView.Coordinator {
     }
 
     func beginEdit(coord: CellCoordinate, rowID: RowID, column: ColumnDefinition, screenFrame: CGRect) {
-        guard !column.isReadOnly else { return }
+        guard !column.isReadOnly, !isSyntheticDataRow(coord.row - 1) else { return }
         if presentFieldPopoverIfNeeded(coord: coord, rowID: rowID, column: column, screenFrame: screenFrame) {
             return
         }

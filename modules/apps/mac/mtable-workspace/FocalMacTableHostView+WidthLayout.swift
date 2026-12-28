@@ -148,12 +148,14 @@ extension FocalMacTableHostView.Coordinator {
         sheetTab: FocalMacSheetTab,
         widthMode: TableWidthMode,
         tableStyle: TableVisualStyle,
-        activeTableID: String
+        activeTableID: String,
+        groupHeaders: [Int: GridGroupHeaderInfo] = [:]
     ) {
         surfaceView.applyTheme(.preset(Self.surfaceThemeID(colorScheme: colorScheme, themePreset: themePreset)))
         let widthModeChanged = (self.widthMode != widthMode)
         let styleChanged = (self.tableStyle != tableStyle)
         let tableChanged = (self.activeTableID != activeTableID || self.sheetTab != sheetTab)
+        let groupHeadersChanged = (self.groupHeadersByRowIndex != groupHeaders)
         let nextMaxW = widthMode.maxContentWidth.map { CGFloat($0) }
         if let container {
             container.maxContentWidth = nextMaxW
@@ -165,7 +167,7 @@ extension FocalMacTableHostView.Coordinator {
             }
         }
         guard revision != lastRevision || self.mode != mode || overlayRevision != lastOverlayRevision
-                || tableChanged || widthModeChanged || styleChanged else {
+                || tableChanged || widthModeChanged || styleChanged || groupHeadersChanged else {
             applyPendingRevealIfNeeded()
             renderFrameOnly()
             return
@@ -178,6 +180,7 @@ extension FocalMacTableHostView.Coordinator {
         self.tableStyle = tableStyle
         self.snapshot = snapshot
         self.hierarchyContext = hierarchyContext
+        self.groupHeadersByRowIndex = groupHeaders
         self.baselineOverlay = baselineOverlay
         if self.mode != mode || tableChanged {
             self.customColumnWidths = isPrimaryTasksSheet

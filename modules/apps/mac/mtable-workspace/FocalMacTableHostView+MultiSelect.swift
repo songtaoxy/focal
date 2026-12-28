@@ -82,13 +82,16 @@ extension FocalMacTableHostView.Coordinator {
         let topRowIdx = max(0, min(snapshot.rowCount - 1, Int(floor((minY + scrollY - Self.headerHeight) / Self.rowHeight))))
         let botRowIdx = max(0, min(snapshot.rowCount - 1, Int(floor((maxY + scrollY - Self.headerHeight) / Self.rowHeight))))
         var ids = Set<RowID>()
+        var focusID: RowID?
         if topRowIdx <= botRowIdx {
             for idx in topRowIdx...botRowIdx {
-                if let rid = snapshot.rowID(at: idx) { ids.insert(rid) }
+                guard !isSyntheticDataRow(idx), let rid = snapshot.rowID(at: idx) else { continue }
+                ids.insert(rid)
+                focusID = rid
             }
         }
-        let anchorID = snapshot.rowID(at: max(0, min(snapshot.rowCount - 1, anchorRow - 1)))
-        let focusID = snapshot.rowID(at: botRowIdx)
+        let anchorIdx = max(0, min(snapshot.rowCount - 1, anchorRow - 1))
+        let anchorID = isSyntheticDataRow(anchorIdx) ? ids.first : snapshot.rowID(at: anchorIdx)
         if !ids.isEmpty {
             controller.selectRows(ids, anchor: anchorID, focus: focusID)
         }
@@ -140,7 +143,7 @@ extension FocalMacTableHostView.Coordinator {
         var bands: [NSRect] = []
         if selected.count > 1 || rowDragMarqueeRect != nil {
             for idx in 0..<snapshot.rowCount {
-                guard let rid = snapshot.rowID(at: idx), selected.contains(rid) else { continue }
+                guard !isSyntheticDataRow(idx), let rid = snapshot.rowID(at: idx), selected.contains(rid) else { continue }
                 let y = Self.headerHeight + Double(idx) * Self.rowHeight - scrollY
                 if y + Self.rowHeight <= Self.headerHeight { continue }
                 if y >= viewportHeight { break }

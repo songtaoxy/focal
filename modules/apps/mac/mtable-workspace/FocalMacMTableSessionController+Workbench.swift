@@ -13,6 +13,7 @@ extension FocalMacMTableSessionController {
     struct ActiveSheetProjection {
         let snapshot: DatasetSnapshot
         let hierarchyContext: HierarchyTreeRenderContext
+        let groupHeadersByRowIndex: [Int: GridGroupHeaderInfo]
         let totalRows: Int
         let matchedRows: Int
         let visibleColumns: Int
@@ -68,6 +69,7 @@ extension FocalMacMTableSessionController {
             return ActiveSheetProjection(
                 snapshot: baseSnapshot,
                 hierarchyContext: baseHierarchy,
+                groupHeadersByRowIndex: groupHeadersByRowIndex,
                 totalRows: totalRows,
                 matchedRows: max(0, min(totalRows, matchedRows)),
                 visibleColumns: baseSnapshot.schema.columns.count,
@@ -84,6 +86,7 @@ extension FocalMacMTableSessionController {
             return ActiveSheetProjection(
                 snapshot: baseSnapshot,
                 hierarchyContext: baseHierarchy,
+                groupHeadersByRowIndex: [:],
                 totalRows: baseSnapshot.rowCount,
                 matchedRows: baseSnapshot.rowCount,
                 visibleColumns: baseSnapshot.schema.columns.count,
@@ -94,6 +97,7 @@ extension FocalMacMTableSessionController {
         return ActiveSheetProjection(
             snapshot: result.projectedSnapshot,
             hierarchyContext: baseHierarchy,
+            groupHeadersByRowIndex: result.groupHeadersByRowIndex,
             totalRows: result.totalDataRows,
             matchedRows: result.matchedDataRows,
             visibleColumns: result.projectedSnapshot.schema.columns.count,
