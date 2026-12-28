@@ -107,7 +107,9 @@ struct MacWorkspaceView: View {
     }
 
     private var hasHeaderBanners: Bool {
-        coordinator.pendingCaptureDraft != nil || coordinator.errorBannerMessage != nil
+        coordinator.activeAnalyticsFilter != nil
+            || coordinator.pendingCaptureDraft != nil
+            || coordinator.errorBannerMessage != nil
     }
 
     var isShowingMTable: Bool {
@@ -155,6 +157,53 @@ struct MacWorkspaceView: View {
 
     @ViewBuilder
     private var headerBanners: some View {
+        if let filter = coordinator.activeAnalyticsFilter {
+            SurfaceCard(tier: .tier2, padding: 10) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                            .foregroundStyle(FocalColorPalette.accent.color)
+                        Text("统计联动：\(filter.displayLabel)")
+                            .font(FocalTypography.caption.weight(.semibold))
+                            .foregroundStyle(FocalColorPalette.primaryText.color)
+                        if let refMeta = analyticsFilterMetaText(filter) {
+                            Text(refMeta)
+                                .font(FocalTypography.numericMicro)
+                                .foregroundStyle(FocalColorPalette.tertiaryText.color)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.18 : 0.11))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(FocalColorPalette.accent.color.opacity(0.28), lineWidth: 1)
+                    )
+
+                    Spacer()
+
+                    Button {
+                        coordinator.clearAnalyticsDrilldown()
+                    } label: {
+                        Label("清除筛选", systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        Task { await coordinator.returnToAnalytics() }
+                    } label: {
+                        Label("返回统计概览", systemImage: "chart.bar.xaxis")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+        }
+
         if let draft = coordinator.pendingCaptureDraft {
             SurfaceCard(tier: .tier2, padding: 10) {
                 HStack {
@@ -197,7 +246,14 @@ struct MacWorkspaceView: View {
             return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
         }
         if let projectTitle = coordinator.selectedProjectTitle { return projectTitle }
+        if let filter = coordinator.activeAnalyticsFilter { return "统计联动 · \(filter.displayLabel)" }
         return coordinator.selectedViewSpec?.displayTitle ?? "全部任务"
+    }
+
+    private func analyticsFilterMetaText(_ filter: AnalyticsDrilldownFilter) -> String? {
+        guard let refDate = filter.referenceDate else { return nil }
+        if case .completedOn = filter.kind { return nil }
+        return "基准 \(refDate)"
     }
 }
 #endif
