@@ -126,4 +126,13 @@ func runToolbarConfigurationAssertions() {
     expectTB(reloadedStore.visibleCount == FocalToolbarItemID.allCases.count && reloadedStore.overflowCount == 0, "all visible preset must reveal every item")
     reloadedStore.resetToDefault()
     expectTB(reloadedStore.configuration == .defaultConfiguration, "resetToDefault must restore 2A default order and visibility")
+
+    // 5. Toolbar-hosted batch action capsule visibility & compact geometry contract.
+    expectTB(FocalMacBatchActionBarLayout.toolbarHeight == 28, "toolbar batch bar height must stay compact at 28pt")
+    expectTB(FocalMacBatchActionBarLayout.horizontalPadding == 8 && FocalMacBatchActionBarLayout.verticalPadding == 2, "toolbar batch bar padding must stay compact")
+    expectTB(FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: true, sheetKind: .tasks, selectedCount: 1), "batch bar must display for selected tasks rows")
+    expectTB(!FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: true, sheetKind: .tasks, selectedCount: 0), "batch bar must hide when selection is empty")
+    expectTB(!FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: true, sheetKind: .contacts, selectedCount: 2), "batch bar must hide on contacts sheet")
+    expectTB(!FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: true, sheetKind: .generic, selectedCount: 2), "batch bar must hide on generic sheet")
+    expectTB(!FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: false, sheetKind: .tasks, selectedCount: 3), "batch bar must hide when MTable is not shown")
 }

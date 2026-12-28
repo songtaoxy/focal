@@ -2,41 +2,61 @@
 import FocalDesign
 import SwiftUI
 
-/// Top-centered floating batch action capsule overlaid atop the table canvas below the header
-/// so selecting or deselecting rows never shifts table headers (`0px` layout displacement).
+/// Shared layout and visibility rules for the toolbar-hosted batch action capsule.
+enum FocalMacBatchActionBarLayout {
+    static let toolbarHeight: CGFloat = 28
+    static let horizontalPadding: CGFloat = 8
+    static let verticalPadding: CGFloat = 2
+    static let itemSpacing: CGFloat = 6
+
+    static func shouldDisplay(isShowingMTable: Bool, sheetKind: FocalSheetKind, selectedCount: Int) -> Bool {
+        isShowingMTable && sheetKind == .tasks && selectedCount > 0
+    }
+
+    @MainActor
+    static func shouldDisplay(isShowingMTable: Bool, controller: FocalMacMTableSessionController) -> Bool {
+        let kind = controller.activeSheetDescriptor?.kind ?? FocalSheetKind.resolve(tableID: controller.activeTableID)
+        return shouldDisplay(isShowingMTable: isShowingMTable, sheetKind: kind, selectedCount: controller.selectedRowIDs.count)
+    }
+}
+
+/// Compact batch action capsule hosted in the window toolbar `.principal` slot
+/// so selecting rows never covers table headers or data rows (`0px` displacement).
 struct FocalMacBatchActionBar: View {
     @ObservedObject var controller: FocalMacMTableSessionController
-    var topPadding: CGFloat = 38
+    var isShowingMTable: Bool = true
     @State private var isFieldPopoverPresented = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let count = controller.selectedRowIDs.count
+        let visible = FocalMacBatchActionBarLayout.shouldDisplay(isShowingMTable: isShowingMTable, controller: controller)
         Group {
-            if count > 0 {
+            if visible {
                 capsuleBar(count: count)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .animation(.easeOut(duration: 0.18), value: count > 0)
-        .allowsHitTesting(count > 0)
+        .animation(.easeOut(duration: 0.16), value: visible)
+        .allowsHitTesting(visible)
     }
 
     private func capsuleBar(count: Int) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: FocalMacBatchActionBarLayout.itemSpacing) {
             countBadge(count)
-            Divider().frame(height: 16)
+            Divider().frame(height: 14)
             statusButtons
             fieldEditButton
-            Divider().frame(height: 16)
+            Divider().frame(height: 14)
             deleteButton
             clearSelectionButton
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, FocalMacBatchActionBarLayout.horizontalPadding)
+        .padding(.vertical, FocalMacBatchActionBarLayout.verticalPadding)
+        .frame(height: FocalMacBatchActionBarLayout.toolbarHeight)
         .background { capsuleBackground }
-        .padding(.top, topPadding)
-        .padding(.horizontal, 16)
     }
 
     @ViewBuilder
@@ -108,14 +128,14 @@ struct FocalMacBatchActionBar: View {
     }
 
     private var capsuleBackground: some View {
-        let shadowOpacity: Double = colorScheme == .dark ? 0.42 : 0.14
+        let shadowOpacity: Double = colorScheme == .dark ? 0.24 : 0.06
         return Capsule(style: .continuous)
-            .fill(FocalColorPalette.surface(for: .tier2, scheme: colorScheme).opacity(0.95))
+            .fill(FocalColorPalette.surface(for: .tier2, scheme: colorScheme).opacity(0.92))
             .overlay(
                 Capsule(style: .continuous)
                     .strokeBorder(FocalColorPalette.subtleBorderColor(for: colorScheme), lineWidth: 0.75)
             )
-            .shadow(color: Color.black.opacity(shadowOpacity), radius: 14, y: 6)
+            .shadow(color: Color.black.opacity(shadowOpacity), radius: 2, y: 1)
     }
 
     private func countBadge(_ count: Int) -> some View {
