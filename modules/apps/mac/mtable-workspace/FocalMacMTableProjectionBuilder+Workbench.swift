@@ -210,6 +210,8 @@ extension FocalMacMTableProjectionBuilder {
         if !state.hiddenColumnIDs.isEmpty { return true }
         if !state.columnOrder.isEmpty { return true }
         if let override = visibleColumnIDsOverride, override != mode.visibleColumnIDs { return true }
+        let allColumnIDs = Set(FocalMTableSchemaBootstrap.tasksSchema.columns.map(\.id))
+        if Set(mode.visibleColumnIDs) != allColumnIDs { return true }
         return false
     }
 
@@ -220,12 +222,10 @@ extension FocalMacMTableProjectionBuilder {
         hiddenIDs: Set<ColumnID>,
         columnOrder: [ColumnID]
     ) -> [ColumnDefinition] {
-        let lookup = Dictionary(uniqueKeysWithValues: fullColumns.map { ($0.id, $0) })
-        let baseIDs = overrideIDs ?? mode.visibleColumnIDs
-        let baseCols = baseIDs.compactMap { lookup[$0] }
+        _ = overrideIDs
         let orderedCols = columnOrder.isEmpty
-            ? baseCols
-            : WorkspaceColumnOrderSupport.orderedColumns(in: baseCols, order: columnOrder)
+            ? fullColumns
+            : WorkspaceColumnOrderSupport.orderedColumns(in: fullColumns, order: columnOrder)
         let cols = orderedCols.filter { !hiddenIDs.contains($0.id) }
         return cols.isEmpty ? mode.visibleColumns : cols
     }

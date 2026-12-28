@@ -42,6 +42,11 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         return nil
     }
 
+    private static func syncBuiltinHiddenDefaults(state: inout TableWorkbenchState, for viewID: ViewID, schema: TableSchema) {
+        guard let builtinMode = complexityMode(for: viewID) else { return }
+        state.hiddenColumnIDs = Set(schema.businessColumns.map(\.id)).subtracting(builtinMode.visibleColumnIDs)
+    }
+
     static func tableDirectoryURL(packageURL: URL, tableID: String, relativePath: String?) -> URL {
         if tableID == FocalMTableIdentifiers.primaryTableID { return packageURL }
         let rawRel = relativePath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -67,6 +72,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         if let item = builtins.first(where: { $0.id == mode.viewID }) {
             state.applyViewSpaceItem(item, schema: schema)
         }
+        Self.syncBuiltinHiddenDefaults(state: &state, for: mode.viewID, schema: schema)
         statesByTableID[tid] = state
     }
 
@@ -108,6 +114,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         var state = statesByTableID[tableID] ?? Self.defaultWorkbenchState()
         if let resolvedActive, let activeItem = merged.first(where: { $0.id == resolvedActive }) {
             state.applyViewSpaceItem(activeItem, schema: schema)
+            if tableID == FocalMTableIdentifiers.primaryTableID { Self.syncBuiltinHiddenDefaults(state: &state, for: activeItem.id, schema: schema) }
         }
         statesByTableID[tableID] = state
         stateRevision &+= 1
@@ -145,6 +152,7 @@ final class FocalMacWorkbenchStateController: ObservableObject {
         viewStoresByTableID[tableID] = store
         var state = statesByTableID[tableID] ?? Self.defaultWorkbenchState()
         state.applyViewSpaceItem(item, schema: schema)
+        if tableID == FocalMTableIdentifiers.primaryTableID { Self.syncBuiltinHiddenDefaults(state: &state, for: item.id, schema: schema) }
         statesByTableID[tableID] = state
         if persist { try? saveTable(tableID: tableID) }
         stateRevision &+= 1
