@@ -4,6 +4,7 @@ import Foundation
 /// without mutating underlying `views/*.json` schema identifiers or custom user-defined titles.
 public extension ViewSpec {
     private static let builtInDisplayTitles: [String: (defaultEnglish: String, localized: String)] = [
+        "all-tasks": ("All Tasks", "全部任务"),
         "today-focus": ("Today Focus", "今日聚焦"),
         "inbox-triage": ("Inbox Triage", "收件箱分拣"),
         "blocked-radar": ("Blocked Radar", "阻塞雷达"),
@@ -24,6 +25,7 @@ public extension ViewSpec {
     /// SF Symbol name representing each built-in preset inside sidebars and empty-state buttons.
     var iconName: String {
         switch id {
+        case "all-tasks": return "tray.full"
         case "today-focus": return "sun.max"
         case "inbox-triage": return "tray"
         case "blocked-radar": return "exclamationmark.octagon"

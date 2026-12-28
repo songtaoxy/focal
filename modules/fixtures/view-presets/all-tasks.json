@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "all-tasks",
+  "title": "All Tasks",
+  "filter": {
+    "includePrivate": true
+  },
+  "groupBy": "project",
+  "sortBy": "due",
+  "columns": [
+    "status",
+    "title",
+    "priority",
+    "owner",
+    "progress",
+    "risk",
+    "due",
+    "est",
+    "act",
+    "project"
+  ],
+  "showLeafRollup": true
+}

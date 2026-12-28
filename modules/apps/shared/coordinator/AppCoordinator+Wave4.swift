@@ -46,7 +46,7 @@ extension AppCoordinator {
             )
             activeSpace = switched.space
             activeSession = switched.session
-            let specs = await switched.session.currentViewSpecs()
+            let specs = ensureAllTasksPreset(in: await switched.session.currentViewSpecs())
             let issues = await switched.session.currentViewIssues()
             viewPresets = specs
             viewLoadIssues = issues

@@ -39,6 +39,7 @@ extension MacWorkspaceView {
                 VStack(alignment: .leading, spacing: 14) {
                     sidebarSection("概览") {
                         AnalyticsSidebarRow(coordinator: coordinator)
+                        ClipVaultSidebarRow(coordinator: coordinator)
                     }
                     sidebarSection("视图预设") {
                         ForEach(coordinator.viewPresets, id: \.id) { spec in
@@ -85,10 +86,10 @@ extension MacWorkspaceView {
     }
 
     func presetRow(for spec: ViewSpec) -> some View {
-        let isSelected = !coordinator.isAnalyticsSelected && !coordinator.isClipVaultSelected && coordinator.selectedViewSpec?.id == spec.id
+        let isSelected = !coordinator.isAnalyticsSelected && !coordinator.isClipVaultSelected && coordinator.selectedProjectPath == nil && coordinator.selectedViewSpec?.id == spec.id
         let count = mtableController.matchingRowCount(
             for: spec,
-            projectPath: coordinator.selectedProjectPath,
+            projectPath: nil,
             searchQuery: coordinator.activeSearchQuery,
             includePrivate: coordinator.includePrivate,
             fallbackTasks: coordinator.snapshot?.tasks ?? []

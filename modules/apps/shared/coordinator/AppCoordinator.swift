@@ -86,9 +86,10 @@ public final class AppCoordinator: ObservableObject {
             }
             activeSession = opened.session
             activeSpace = space
-            viewPresets = opened.openResult.viewSpecs
+            let normalizedSpecs = ensureAllTasksPreset(in: opened.openResult.viewSpecs)
+            viewPresets = normalizedSpecs
             viewLoadIssues = opened.openResult.viewIssues
-            selectedViewSpec = resolvePreferredView(from: opened.openResult.viewSpecs)
+            selectedViewSpec = resolvePreferredView(from: normalizedSpecs)
             await refreshActiveView()
             await refreshUndoState()
             await refreshClipVault()
@@ -108,7 +109,7 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func selectView(_ spec: ViewSpec) async {
-        isAnalyticsSelected = false; isClipVaultSelected = false; selectedViewSpec = spec
+        isAnalyticsSelected = false; isClipVaultSelected = false; selectedProjectPath = nil; selectedViewSpec = spec
         await refreshActiveView()
     }
 
@@ -126,6 +127,9 @@ public final class AppCoordinator: ObservableObject {
         }
         if let spec = selectedViewSpec {
             do { snapshot = try await session.applyView(spec, includePrivate: includePrivate).grid }
+            catch { presentError(error) }
+        } else if selectedProjectPath != nil {
+            do { snapshot = try await session.applyView(.defaultAllTasks, includePrivate: includePrivate).grid }
             catch { presentError(error) }
         } else { snapshot = nil }
         await refreshProjectHierarchy()
@@ -228,10 +232,12 @@ public final class AppCoordinator: ObservableObject {
     func handleSessionChange(_ event: SpaceSessionChangeEvent) async {
         guard let session = activeSession else { return }
         if event.viewPresetsReloaded {
-            let specs = await session.currentViewSpecs()
+            let specs = ensureAllTasksPreset(in: await session.currentViewSpecs())
             viewPresets = specs
             viewLoadIssues = await session.currentViewIssues()
-            selectedViewSpec = resolvePreferredView(from: specs)
+            if !isAnalyticsSelected && !isClipVaultSelected && selectedProjectPath == nil {
+                selectedViewSpec = resolvePreferredView(from: specs)
+            }
         }
         await refreshActiveView()
         await refreshUndoState()
@@ -241,6 +247,11 @@ public final class AppCoordinator: ObservableObject {
     func refreshUndoState() async {
         guard let session = activeSession else { undoState = .empty; return }
         undoState = await session.undoState()
+    }
+
+    func ensureAllTasksPreset(in specs: [ViewSpec]) -> [ViewSpec] {
+        guard !specs.contains(where: { $0.id == ViewSpec.defaultAllTasks.id }) else { return specs }
+        return [ViewSpec.defaultAllTasks] + specs
     }
 
     func resolvePreferredView(from specs: [ViewSpec]) -> ViewSpec? {

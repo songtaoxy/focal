@@ -91,6 +91,8 @@ public extension AppCoordinator {
     func selectClipVault() async {
         isAnalyticsSelected = false
         isClipVaultSelected = true
+        selectedProjectPath = nil
+        selectedViewSpec = nil
         clearSearch()
         await refreshClipVault()
     }

@@ -10,26 +10,16 @@ struct iOSProjectTreeSection: View {
     @State private var isExpanded = false
 
     var body: some View {
-        if !nodes.isEmpty {
+        let visibleNodes = ProjectHierarchyBuilder.excluding(
+            directoryPath: coordinator.activeVault?.clipSubdirectory ?? VaultDescriptor.defaultClipSubdirectory,
+            from: nodes
+        )
+        if !visibleNodes.isEmpty {
             SurfaceCard(tier: .tier1, padding: 12) {
                 DisclosureGroup(isExpanded: $isExpanded) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Button {
-                            FocalHaptics.playSelectionTick()
-                            coordinator.selectProject(path: nil)
-                        } label: {
-                            HStack {
-                                Label("全部项目", systemImage: "tray.2")
-                                    .font(coordinator.selectedProjectPath == nil ? FocalTypography.bodyMedium : FocalTypography.body)
-                                    .foregroundStyle(coordinator.selectedProjectPath == nil ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
-                                Spacer()
-                            }
-                            .padding(.vertical, 4)
-                        }
-                        .buttonStyle(.plain)
-
-                        OutlineGroup(nodes, children: \.children) { node in
-                            let isSelected = coordinator.selectedProjectPath == node.projectPath
+                        OutlineGroup(visibleNodes, children: \.children) { node in
+                            let isSelected = !coordinator.isAnalyticsSelected && !coordinator.isClipVaultSelected && coordinator.selectedProjectPath == node.projectPath
                             Button {
                                 FocalHaptics.playSelectionTick()
                                 coordinator.selectProject(path: node.projectPath)

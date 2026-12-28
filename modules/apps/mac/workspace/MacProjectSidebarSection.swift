@@ -38,14 +38,17 @@ struct MacProjectSidebarSection: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 2)
 
-            allProjectsRow
-
             ForEach(flattenedRows) { row in
                 projectRow(for: row)
             }
         }
-        .onAppear { expandNewRoots(in: nodes) }
-        .onChange(of: nodes) { _, next in expandNewRoots(in: next) }
+        .onAppear { expandNewRoots(in: visibleNodes) }
+        .onChange(of: visibleNodes) { _, next in expandNewRoots(in: next) }
+    }
+
+    private var visibleNodes: [ProjectHierarchyNode] {
+        let clipDir = coordinator.activeVault?.clipSubdirectory ?? VaultDescriptor.defaultClipSubdirectory
+        return ProjectHierarchyBuilder.excluding(directoryPath: clipDir, from: nodes)
     }
 
     private var flattenedRows: [FlatProjectRow] {
@@ -58,40 +61,13 @@ struct MacProjectSidebarSection: View {
                 }
             }
         }
-        append(nodes, depth: 0)
+        append(visibleNodes, depth: 0)
         return rows
-    }
-
-    private var allProjectsRow: some View {
-        let isSelected = coordinator.selectedProjectPath == nil
-        return Button {
-            coordinator.selectProject(path: nil)
-        } label: {
-            HStack(spacing: 6) {
-                Color.clear.frame(width: 14, height: 14)
-                Image(systemName: "tray.2")
-                    .font(.system(size: 11))
-                    .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
-                Text("全部项目")
-                    .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
-                    .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
-                    .lineLimit(1)
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(selectionBackground(isSelected))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func projectRow(for row: FlatProjectRow) -> some View {
         let node = row.node
-        let isSelected = coordinator.selectedProjectPath == node.projectPath
+        let isSelected = !coordinator.isAnalyticsSelected && !coordinator.isClipVaultSelected && coordinator.selectedProjectPath == node.projectPath
         let hasChildren = !(node.children?.isEmpty ?? true)
         let isExpanded = expandedPaths.contains(node.projectPath)
         return HStack(spacing: 4) {

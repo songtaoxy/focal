@@ -53,7 +53,7 @@ struct FocalMacMTableEmptyStateView: View {
                 }
                 if let projectPath, !projectPath.isEmpty, let onClearProject {
                     Button(action: onClearProject) {
-                        Label("查看全部项目", systemImage: "folder")
+                        Label("切到全部任务", systemImage: "tray.full")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -82,6 +82,9 @@ struct FocalMacMTableEmptyStateView: View {
         }
         if let spec = viewSpec {
             return "「\(spec.displayTitle)」暂无匹配任务"
+        }
+        if let projectPath, !projectPath.isEmpty {
+            return "项目“\(projectPath)”暂无任务"
         }
         return "当前筛选条件暂无匹配任务"
     }

@@ -7,6 +7,8 @@ extension AppCoordinator {
     public func selectAnalytics() async {
         isAnalyticsSelected = true
         isClipVaultSelected = false
+        selectedProjectPath = nil
+        selectedViewSpec = nil
         clearSearch()
         await refreshAnalytics()
     }

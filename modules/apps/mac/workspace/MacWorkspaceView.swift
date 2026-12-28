@@ -71,7 +71,12 @@ struct MacWorkspaceView: View {
                         emptyStateActions: FocalMacEmptyStateActions(
                             alternatePresets: coordinator.viewPresets.filter { $0.id != coordinator.selectedViewSpec?.id },
                             onClearSearch: { coordinator.clearSearch() },
-                            onClearProject: { coordinator.selectProject(path: nil) },
+                            onClearProject: {
+                                Task {
+                                    let allTasks = coordinator.viewPresets.first(where: { $0.id == ViewSpec.defaultAllTasks.id }) ?? .defaultAllTasks
+                                    await coordinator.selectView(allTasks)
+                                }
+                            },
                             onSelectPreset: { spec in Task { await coordinator.selectView(spec) } }
                         )
                     )
@@ -191,8 +196,8 @@ struct MacWorkspaceView: View {
             let base = "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"
             return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
         }
-        let base = coordinator.selectedViewSpec?.displayTitle ?? "Focal"
-        return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
+        if let projectTitle = coordinator.selectedProjectTitle { return projectTitle }
+        return coordinator.selectedViewSpec?.displayTitle ?? "全部任务"
     }
 }
 #endif

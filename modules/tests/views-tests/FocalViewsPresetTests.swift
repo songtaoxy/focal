@@ -23,7 +23,7 @@ struct FocalViewsPresetTests {
         let result = ViewSpecLoader().loadDirectory(at: presetsURL())
         #expect(!result.usedFallback)
         #expect(result.issues.isEmpty)
-        #expect(result.specs.map(\.id) == ["blocked-radar", "inbox-triage", "today-focus", "weekly-done"])
+        #expect(result.specs.map(\.id) == ["all-tasks", "blocked-radar", "inbox-triage", "today-focus", "weekly-done"])
 
         for spec in result.specs {
             let compiled = try ViewQueryCompiler.compile(spec)
@@ -78,6 +78,8 @@ struct FocalViewsPresetTests {
 
     @Test("Localized display titles, SF Symbols, and rule summaries preserve schema IDs and custom names")
     func localizedPresentationPreservesSchemaAndCustomTitles() {
+        #expect(ViewSpec.defaultAllTasks.displayTitle == "全部任务")
+        #expect(ViewSpec.defaultAllTasks.iconName == "tray.full")
         #expect(ViewSpec.defaultTodayFocus.displayTitle == "今日聚焦")
         #expect(ViewSpec.defaultInboxTriage.displayTitle == "收件箱分拣")
         #expect(ViewSpec.defaultBlockedRadar.displayTitle == "阻塞雷达")
