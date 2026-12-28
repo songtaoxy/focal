@@ -148,6 +148,8 @@ struct MacWorkspaceView: View {
                 .buttonStyle(.borderless).help("打开 Focal 设置 (⌘,)")
         case .inspector:
             inspectorToggleToolbarButton
+        default:
+            EmptyView()
         }
     }
 
