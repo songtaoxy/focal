@@ -145,9 +145,14 @@ enum FocalRecordFormEntityActionHelper {
 /// Builds an ingestor-ready v4 YAML frontmatter block for lazy `.md` creation.
 enum FocalRecordFormYAMLBuilder {
     private static let keyOrder = [
-        "id", "task", "clip", "title", "status", "priority", "progress", "weight",
-        "parent_id", "project_id", "start", "due", "sched", "done", "est", "act",
-        "artifact_path", "phone", "email", "geo", "private"
+        "id", "code", "task", "clip", "type", "subtype", "title",
+        "parent_id", "project_id", "milestone", "section",
+        "status", "priority", "progress", "progress_mode", "weight",
+        "owner", "members", "reporter", "reviewer", "watchers",
+        "start", "due", "sched", "actual_start", "done", "remind", "rec",
+        "est", "act", "rem",
+        "summary", "remark", "tags", "depends_on", "risk", "blocked_reason",
+        "source", "external_ref", "artifact_path", "phone", "email", "geo", "private"
     ]
 
     static func suggestedRelativePath(rowID: RowID, rawCells: [ColumnID: String?]) -> String {

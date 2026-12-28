@@ -26,19 +26,42 @@ public struct FocalMappedRow: Sendable, Equatable {
 public enum FocalYAMLRowMapper {
     private static let scalarToColumn: [(yamlKey: String, columnID: ColumnID)] = [
         ("id", FocalMTableColumns.uid),
+        ("code", FocalMTableColumns.code),
+        ("type", FocalMTableColumns.taskType),
+        ("subtype", FocalMTableColumns.subtype),
         ("title", FocalMTableColumns.title),
         ("parent_id", FocalMTableColumns.parentID),
         ("project_id", FocalMTableColumns.projectRef),
+        ("milestone", FocalMTableColumns.milestone),
+        ("section", FocalMTableColumns.section),
         ("status", FocalMTableColumns.status),
         ("priority", FocalMTableColumns.priority),
         ("progress", FocalMTableColumns.progress),
+        ("progress_mode", FocalMTableColumns.progressMode),
         ("weight", FocalMTableColumns.weight),
+        ("owner", FocalMTableColumns.owner),
+        ("members", FocalMTableColumns.members),
+        ("reporter", FocalMTableColumns.reporter),
+        ("reviewer", FocalMTableColumns.reviewer),
+        ("watchers", FocalMTableColumns.watchers),
         ("start", FocalMTableColumns.start),
         ("due", FocalMTableColumns.due),
         ("sched", FocalMTableColumns.sched),
+        ("actual_start", FocalMTableColumns.actualStart),
         ("done", FocalMTableColumns.doneAt),
+        ("remind", FocalMTableColumns.remind),
+        ("rec", FocalMTableColumns.rec),
         ("est", FocalMTableColumns.estMin),
         ("act", FocalMTableColumns.actMin),
+        ("rem", FocalMTableColumns.remMin),
+        ("summary", FocalMTableColumns.summary),
+        ("remark", FocalMTableColumns.remark),
+        ("tags", FocalMTableColumns.tags),
+        ("depends_on", FocalMTableColumns.dependsOn),
+        ("risk", FocalMTableColumns.risk),
+        ("blocked_reason", FocalMTableColumns.blockedReason),
+        ("source", FocalMTableColumns.source),
+        ("external_ref", FocalMTableColumns.externalRef),
         ("artifact_path", FocalMTableColumns.artifactPath),
         ("phone", FocalMTableColumns.phone),
         ("email", FocalMTableColumns.email),
@@ -46,11 +69,19 @@ public enum FocalYAMLRowMapper {
         ("private", FocalMTableColumns.isPrivate)
     ]
 
+    private static let listColumns: Set<ColumnID> = [
+        FocalMTableColumns.members,
+        FocalMTableColumns.tags,
+        FocalMTableColumns.watchers,
+        FocalMTableColumns.dependsOn
+    ]
+
     private static let knownKeys: Set<String> = {
         var keys = Set(scalarToColumn.map(\.yamlKey))
         keys.insert("task")
         keys.insert("clip")
         keys.insert("parent")
+        keys.insert("task_type")
         return keys
     }()
 
@@ -93,6 +124,11 @@ public enum FocalYAMLRowMapper {
         // Legacy `parent` alias maps into canonical `parent_id` when `parent_id` is absent or empty.
         if nonEmpty(cells[FocalMTableColumns.parentID] ?? nil) == nil, let legacyParent = nonEmpty(yaml["parent"]) {
             cells[FocalMTableColumns.parentID] = legacyParent
+        }
+
+        // Optional `task_type` alias maps into canonical `type` (`col_task_type`) when `type` is absent or empty.
+        if nonEmpty(cells[FocalMTableColumns.taskType] ?? nil) == nil, let aliasType = nonEmpty(yaml["task_type"]) {
+            cells[FocalMTableColumns.taskType] = aliasType
         }
 
         if let kind = resolveKind(taskFlag: yaml["task"], clipFlag: yaml["clip"]) {
@@ -160,6 +196,7 @@ public enum FocalYAMLRowMapper {
     ) -> [String: String] {
         var merged = existing
         merged.removeValue(forKey: "parent")
+        merged.removeValue(forKey: "task_type")
         merged.removeValue(forKey: "task")
         merged.removeValue(forKey: "clip")
 
@@ -190,9 +227,12 @@ public enum FocalYAMLRowMapper {
         case FocalMTableColumns.progress:
             guard let num = Int(trimmed) else { return trimmed }
             return String(max(0, min(100, num)))
-        case FocalMTableColumns.estMin, FocalMTableColumns.actMin:
+        case FocalMTableColumns.estMin, FocalMTableColumns.actMin, FocalMTableColumns.remMin:
             guard let num = Int(trimmed) else { return trimmed }
             return String(max(0, num))
+        case let id where listColumns.contains(id):
+            let tokens = parseListTokens(trimmed)
+            return tokens.isEmpty ? nil : tokens.joined(separator: ", ")
         case FocalMTableColumns.weight:
             guard let num = Double(trimmed), num.isFinite else { return trimmed }
             if num == num.rounded(), abs(num) < 1e12 {
@@ -216,9 +256,12 @@ public enum FocalYAMLRowMapper {
         case FocalMTableColumns.progress:
             guard let num = Int(trimmed) else { return trimmed }
             return String(max(0, min(100, num)))
-        case FocalMTableColumns.estMin, FocalMTableColumns.actMin:
+        case FocalMTableColumns.estMin, FocalMTableColumns.actMin, FocalMTableColumns.remMin:
             guard let num = Int(trimmed) else { return trimmed }
             return String(max(0, num))
+        case let id where listColumns.contains(id):
+            let tokens = parseListTokens(trimmed)
+            return tokens.isEmpty ? nil : "[\(tokens.joined(separator: ", "))]"
         default:
             return trimmed
         }
@@ -240,6 +283,25 @@ public enum FocalYAMLRowMapper {
     private static func parseBoolString(_ value: String) -> Bool {
         let lower = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return lower == "true" || lower == "yes" || lower == "1"
+    }
+
+    private static func parseListTokens(_ raw: String) -> [String] {
+        var body = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.hasPrefix("[") && body.hasSuffix("]") && body.count >= 2 {
+            body = String(body.dropFirst().dropLast())
+        }
+        var seen = Set<String>()
+        var tokens: [String] = []
+        for part in body.split(separator: ",") {
+            var token = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            if token.count >= 2,
+               ((token.hasPrefix("\"") && token.hasSuffix("\"")) || (token.hasPrefix("'") && token.hasSuffix("'"))) {
+                token = String(token.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard !token.isEmpty, seen.insert(token).inserted else { continue }
+            tokens.append(token)
+        }
+        return tokens
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
