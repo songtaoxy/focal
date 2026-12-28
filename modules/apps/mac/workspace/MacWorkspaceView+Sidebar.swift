@@ -86,19 +86,60 @@ extension MacWorkspaceView {
 
     func presetRow(for spec: ViewSpec) -> some View {
         let isSelected = !coordinator.isAnalyticsSelected && !coordinator.isClipVaultSelected && coordinator.selectedViewSpec?.id == spec.id
+        let count = mtableController.matchingRowCount(
+            for: spec,
+            projectPath: coordinator.selectedProjectPath,
+            searchQuery: coordinator.activeSearchQuery,
+            includePrivate: coordinator.includePrivate,
+            fallbackTasks: coordinator.snapshot?.tasks ?? []
+        )
         return Button { Task { await coordinator.selectView(spec) } } label: {
-                HStack {
-                    Text(spec.title)
-                        .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
-                        .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
-                    Spacer()
-                }
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(
-                    isSelected ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10) : Color.clear
-                ))
-                .contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            HStack(spacing: 7) {
+                Image(systemName: spec.iconName)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color)
+                    .frame(width: 16, alignment: .center)
+                Text(spec.displayTitle)
+                    .font(isSelected ? FocalTypography.bodyMedium : FocalTypography.body)
+                    .foregroundStyle(isSelected ? FocalColorPalette.accent.color : FocalColorPalette.primaryText.color)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(count)")
+                    .font(FocalTypography.caption.monospacedDigit())
+                    .foregroundStyle(count > 0 ? (isSelected ? FocalColorPalette.accent.color : FocalColorPalette.secondaryText.color) : FocalColorPalette.tertiaryText.color)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(isSelected ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.22 : 0.14) : FocalColorPalette.surface(for: .tier1, scheme: colorScheme))
+                    )
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(
+                isSelected ? FocalColorPalette.accent.color.opacity(colorScheme == .dark ? 0.16 : 0.10) : Color.clear
+            ))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(spec.displayTitle) — \(spec.ruleSummary)（当前命中 \(count) 条）")
+    }
+
+    var sidebarContextSyncKey: String {
+        [
+            coordinator.selectedViewSpec?.id ?? "",
+            coordinator.selectedProjectPath ?? "",
+            coordinator.activeSearchQuery,
+            coordinator.includePrivate ? "1" : "0",
+        ].joined(separator: "\u{1F}")
+    }
+
+    func syncMTableSidebarContext() {
+        mtableController.syncSidebarContext(
+            viewSpec: coordinator.selectedViewSpec,
+            projectPath: coordinator.selectedProjectPath,
+            searchQuery: coordinator.activeSearchQuery,
+            includePrivate: coordinator.includePrivate
+        )
     }
 
     var includePrivateBinding: Binding<Bool> {

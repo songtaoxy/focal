@@ -63,7 +63,7 @@ extension FocalMacMTableSessionController {
         let state = workbenchController.workbenchState(for: tableID)
         if isTasksSheet {
             let totalRows = baseRows.count
-            let hasFilter = !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.filterRules.isEmpty
+            let hasFilter = !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.filterRules.isEmpty || sidebarFilterContext.isActive
             let matchedRows = hasFilter ? baseSnapshot.rowCount - groupHeadersByRowIndex.count : totalRows
             return ActiveSheetProjection(
                 snapshot: baseSnapshot,

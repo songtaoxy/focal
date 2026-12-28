@@ -11,6 +11,7 @@ import SwiftUI
 struct FocalMacMTableWorkspacePane: View {
     @ObservedObject var controller: FocalMacMTableSessionController
     @ObservedObject var baselineController: FocalMacBaselineController
+    var emptyStateActions = FocalMacEmptyStateActions()
 
     var body: some View {
         let projected = baselineController.buildFilteredProjection(
@@ -46,31 +47,35 @@ struct FocalMacMTableWorkspacePane: View {
                 }
                 Divider()
             }
-            if isTasksSheet {
-                FocalMacBatchActionBar(controller: controller)
+            Group {
+                if wbState.viewMode == .grid {
+                    FocalMacTableHostView(
+                        controller: controller,
+                        snapshotOverride: wbProjection.snapshot,
+                        hierarchyOverride: wbProjection.hierarchyContext,
+                        baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
+                        overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
+                        sheetTab: isContactsSheet ? .contacts : .tasks,
+                        revisionOverride: activeRevision,
+                        widthMode: wbState.widthMode, tableStyle: wbState.tableStyle, activeTableID: controller.activeTableID
+                    )
+                } else {
+                    FocalMacMultiViewHost(
+                        controller: controller,
+                        tableID: controller.activeTableID,
+                        snapshot: wbProjection.snapshot,
+                        viewMode: wbState.viewMode,
+                        groupByColumnID: wbState.groupByColumnID,
+                        isLocked: wbState.isLocked
+                    )
+                }
             }
-            if wbState.viewMode == .grid {
-                FocalMacTableHostView(
-                    controller: controller,
-                    snapshotOverride: wbProjection.snapshot,
-                    hierarchyOverride: wbProjection.hierarchyContext,
-                    baselineOverlay: (isTasksSheet && controller.mode == .projectEng) ? baselineController.overlayContext : nil,
-                    overlayRevision: isTasksSheet ? baselineController.overlayRevision : 0,
-                    sheetTab: isContactsSheet ? .contacts : .tasks,
-                    revisionOverride: activeRevision,
-                    widthMode: wbState.widthMode, tableStyle: wbState.tableStyle, activeTableID: controller.activeTableID
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                FocalMacMultiViewHost(
-                    controller: controller,
-                    tableID: controller.activeTableID,
-                    snapshot: wbProjection.snapshot,
-                    viewMode: wbState.viewMode,
-                    groupByColumnID: wbState.groupByColumnID,
-                    isLocked: wbState.isLocked
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) { if isTasksSheet { FocalMacBatchActionBar(controller: controller) } }
+            .overlay {
+                if isTasksSheet && controller.rowCount > 0 && wbProjection.snapshot.rowCount == 0 {
+                    FocalMacMTableEmptyStateView(controller: controller, actions: emptyStateActions)
+                }
             }
             if !wbState.isFocusMode {
                 Divider()

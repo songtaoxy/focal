@@ -37,7 +37,11 @@ struct MacWorkspaceView: View {
                 workbenchActions = FocalMacWorkbenchBarHost.Coordinator(controller: mtableController, showTabStrip: .constant(false))
             }
         }
-        .task(id: coordinator.activeSpace?.repoPath) { await mtableController.attach(vaultRootPath: coordinator.activeSpace?.repoPath) }
+        .task(id: coordinator.activeSpace?.repoPath) {
+            await mtableController.attach(vaultRootPath: coordinator.activeSpace?.repoPath)
+            syncMTableSidebarContext()
+        }
+        .onChange(of: sidebarContextSyncKey) { _, _ in syncMTableSidebarContext() }
     }
 
     private var detailContent: some View {
@@ -63,7 +67,13 @@ struct MacWorkspaceView: View {
                 HStack(spacing: 0) {
                     FocalMacMTableWorkspacePane(
                         controller: mtableController,
-                        baselineController: baselineController
+                        baselineController: baselineController,
+                        emptyStateActions: FocalMacEmptyStateActions(
+                            alternatePresets: coordinator.viewPresets.filter { $0.id != coordinator.selectedViewSpec?.id },
+                            onClearSearch: { coordinator.clearSearch() },
+                            onClearProject: { coordinator.selectProject(path: nil) },
+                            onSelectPreset: { spec in Task { await coordinator.selectView(spec) } }
+                        )
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if mtableController.isInspectorPresented, let selectedRowID = mtableController.selectedRowID {
@@ -181,7 +191,7 @@ struct MacWorkspaceView: View {
             let base = "搜索“\(coordinator.activeSearchQuery)” (\(results.count))"
             return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
         }
-        let base = coordinator.selectedViewSpec?.title ?? "Focal"
+        let base = coordinator.selectedViewSpec?.displayTitle ?? "Focal"
         return coordinator.selectedProjectTitle.map { "\(base) · \($0)" } ?? base
     }
 }

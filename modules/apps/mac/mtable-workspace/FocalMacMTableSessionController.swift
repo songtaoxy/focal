@@ -56,6 +56,7 @@ final class FocalMacMTableSessionController: ObservableObject {
     var syncCoordinator: VaultSyncCoordinator?
     let graphIndexService = FocalMacGraphIndexService()
     let workbenchController = FocalMacWorkbenchStateController()
+    @Published var sidebarFilterContext = FocalSidebarFilterContext()
     @Published var groupHeadersByRowIndex: [Int: GridGroupHeaderInfo] = [:]
     @Published var groupCounts: [(label: String, count: Int)] = []
     @Published var activeSortSummary: String = "未排序"
@@ -261,7 +262,8 @@ final class FocalMacMTableSessionController: ObservableObject {
             collapsedRowIDs: collapsedRowIDs,
             revision: sourceRevision &+ renderRevision &+ 1,
             workbenchState: workbenchController.workbenchState(for: tid),
-            visibleColumnIDsOverride: workbenchController.activeVisibleColumnIDs(for: tid, schema: FocalMTableSchemaBootstrap.tasksSchema)
+            visibleColumnIDsOverride: workbenchController.activeVisibleColumnIDs(for: tid, schema: FocalMTableSchemaBootstrap.tasksSchema),
+            sidebarContext: sidebarFilterContext
         )
         childIDsByParent = projection.childIDsByParent
         renderedSnapshot = projection.snapshot

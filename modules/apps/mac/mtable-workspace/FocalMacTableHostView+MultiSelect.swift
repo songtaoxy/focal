@@ -207,6 +207,11 @@ extension FocalMacTableHostView.Coordinator {
         pushSnapshotAndRender()
     }
 
+    @objc func contextSelectAllForBatch(_ sender: NSMenuItem) {
+        controller.selectAllVisibleRows()
+        pushSnapshotAndRender()
+    }
+
     @objc func contextDeleteSelected(_ sender: NSMenuItem) {
         controller.requestDeleteSelectedRows()
     }

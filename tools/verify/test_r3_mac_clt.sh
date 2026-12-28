@@ -689,6 +689,7 @@ swiftc -swift-version 6 -strict-concurrency=complete -sdk "$SDK_PATH" -target "$
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+SchemaOps.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+ColumnOrder.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+Workbench.swift" \
+  "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMTableSessionController+SidebarContext.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost+Support.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacMultiViewHost.swift" \
   "${REPO_ROOT}/modules/apps/mac/mtable-workspace/FocalMacPeoplePickerPopover.swift" \
