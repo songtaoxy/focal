@@ -2,6 +2,7 @@
 import FocalVaultBridge
 import Foundation
 import MTableKernel
+import MTableMacWorkbench
 
 /// Impact summary displayed inside the 5-stage batch delete confirmation sheet.
 struct FocalBatchDeleteImpact: Equatable, Sendable {
@@ -56,15 +57,14 @@ extension FocalMacMTableSessionController {
     }
 
     func toggleRowInSelection(_ rowID: RowID, columnID: ColumnID? = nil) {
-        var next = selectedRowIDs
-        if next.isEmpty, let existing = selectedRowID { next.insert(existing) }
+        var current = selectedRowIDs
+        if current.isEmpty, let existing = selectedRowID { current.insert(existing) }
+        let next = TableBatchSelectionRules.togglingRow(rowID, in: current)
         if next.contains(rowID) {
-            next.remove(rowID)
-            selectedRowID = next.first
-        } else {
-            next.insert(rowID)
             selectedRowID = rowID
             selectionAnchorRowID = rowID
+        } else {
+            selectedRowID = next.first
         }
         selectedRowIDs = next
         if let columnID { selectedColumnID = columnID }
@@ -72,15 +72,12 @@ extension FocalMacMTableSessionController {
 
     func selectRowRange(to targetRowID: RowID, columnID: ColumnID? = nil) {
         let visibleIDs = visibleRowIDsInOrder()
-        guard let targetIdx = visibleIDs.firstIndex(of: targetRowID) else {
+        guard visibleIDs.contains(targetRowID) else {
             selectSingleRow(targetRowID, columnID: columnID)
             return
         }
         let anchorID = selectionAnchorRowID ?? selectedRowID ?? targetRowID
-        let anchorIdx = visibleIDs.firstIndex(of: anchorID) ?? targetIdx
-        let lower = min(anchorIdx, targetIdx)
-        let upper = max(anchorIdx, targetIdx)
-        selectedRowIDs = Set(visibleIDs[lower...upper])
+        selectedRowIDs = TableBatchSelectionRules.rangeSelection(anchor: anchorID, target: targetRowID, in: visibleIDs)
         selectedRowID = targetRowID
         selectionAnchorRowID = anchorID
         if let columnID { selectedColumnID = columnID }
@@ -112,8 +109,9 @@ extension FocalMacMTableSessionController {
     }
 
     func pruneStaleSelection() {
-        let validIDs = Set(baseRows.map(\.id))
-        selectedRowIDs = selectedRowIDs.intersection(validIDs)
+        let validList = baseRows.map(\.id)
+        let validIDs = Set(validList)
+        selectedRowIDs = TableBatchSelectionRules.pruning(selectedRowIDs, validVisibleIDs: validList)
         if let current = selectedRowID, !validIDs.contains(current) {
             selectedRowID = selectedRowIDs.first
         }

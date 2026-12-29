@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import MTableKernel
 import MTableLayout
+import MTableMacWorkbench
 import MTableSurface
 
 struct HeaderColumnDragState {
@@ -16,41 +17,8 @@ struct HeaderColumnDragState {
     var ghostWidth: CGFloat = 96
 }
 
-/// Translucent header ghost pill and vertical insertion line drawn while dragging a column header.
-final class HeaderColumnReorderOverlay: NSView {
-    override var isFlipped: Bool { true }
-    var indicatorX: CGFloat?
-    var ghostRect: CGRect?
-    var ghostTitle: String = ""
-    var headerHeight: CGFloat = 32
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if let rect = ghostRect {
-            let path = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
-            NSColor.controlAccentColor.withAlphaComponent(0.16).setFill()
-            path.fill()
-            NSColor.controlAccentColor.withAlphaComponent(0.75).setStroke()
-            path.lineWidth = 1.25
-            path.stroke()
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-                .foregroundColor: NSColor.labelColor,
-            ]
-            let text = ghostTitle as NSString
-            let size = text.size(withAttributes: attrs)
-            let tx = rect.minX + max(8, (rect.width - size.width) / 2)
-            let ty = rect.minY + (rect.height - size.height) / 2
-            text.draw(in: NSRect(x: tx, y: ty, width: max(0, rect.width - 12), height: size.height), withAttributes: attrs)
-        }
-        if let x = indicatorX {
-            let bar = NSRect(x: (x - 1.25).rounded(), y: 0, width: 2.5, height: max(bounds.height, headerHeight))
-            NSColor.controlAccentColor.setFill()
-            bar.fill()
-        }
-    }
-}
+/// Reuses the shared `MTableMacWorkbench.TableHeaderColumnReorderOverlay` view.
+typealias HeaderColumnReorderOverlay = TableHeaderColumnReorderOverlay
 
 /// Header drag-to-reorder state machine with 4pt threshold to keep `< 4pt` clicks
 /// dedicated to sort toggling while blocking resize boundaries and frozen columns.
@@ -156,10 +124,7 @@ extension FocalMacTableHostView.Coordinator {
     }
 
     private func clearHeaderReorderOverlay() {
-        guard let overlay = container?.headerReorderOverlay else { return }
-        overlay.ghostRect = nil
-        overlay.indicatorX = nil
-        overlay.needsDisplay = true
+        container?.headerReorderOverlay.clear()
     }
 }
 #endif
