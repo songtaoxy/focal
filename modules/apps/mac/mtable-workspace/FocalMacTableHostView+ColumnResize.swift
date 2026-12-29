@@ -3,14 +3,10 @@ import AppKit
 import Foundation
 import MTableKernel
 import MTableLayout
+import MTableMacWorkbench
 import MTableSurface
 
-struct ColumnResizeDragState: Equatable {
-    let columnIndex: Int
-    let columnID: ColumnID
-    let startViewportX: Double
-    let startWidth: Double
-}
+typealias ColumnResizeDragState = TableColumnResizeDragState
 
 extension FocalMacTableHostView.Coordinator {
     func handleHeaderResizeMouseDown(at point: CGPoint, clickCount: Int) -> Bool {

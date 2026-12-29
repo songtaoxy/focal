@@ -4,38 +4,11 @@ import FocalVaultBridge
 import Foundation
 import MTableKernel
 import MTableLayout
+import MTableMacWorkbench
 import MTableSurface
 
-/// Translucent hit-test-transparent overlay highlighting multi-selected rows and drag-box marquee rectangles.
-final class RowMultiSelectOverlay: NSView {
-    override var isFlipped: Bool { true }
-    var rowBands: [NSRect] = []
-    var marqueeRect: NSRect?
-    var accentColor: NSColor = .controlAccentColor
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if !rowBands.isEmpty {
-            accentColor.withAlphaComponent(0.11).setFill()
-            let barFill = accentColor.withAlphaComponent(0.85)
-            for band in rowBands where band.intersects(dirtyRect) {
-                band.fill()
-                barFill.setFill()
-                NSRect(x: 0, y: band.minY, width: 2.5, height: band.height).fill()
-                accentColor.withAlphaComponent(0.11).setFill()
-            }
-        }
-        if let marquee = marqueeRect, marquee.width > 1 || marquee.height > 1 {
-            accentColor.withAlphaComponent(0.10).setFill()
-            marquee.fill()
-            accentColor.withAlphaComponent(0.55).setStroke()
-            let path = NSBezierPath(rect: marquee.insetBy(dx: 0.5, dy: 0.5))
-            path.lineWidth = 1.0
-            path.stroke()
-        }
-    }
-}
+/// Reuses the shared `MTableMacWorkbench.TableRowMultiSelectOverlay` view (bands + marquee box).
+typealias RowMultiSelectOverlay = TableRowMultiSelectOverlay
 
 extension FocalMacTableHostView.Coordinator {
     func applyClickSelection(event: NSEvent, coord: CellCoordinate, rowID: RowID, columnID: ColumnID) -> Bool {
